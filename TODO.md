@@ -4,6 +4,8 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
+- Upgrade Oficial → Maestro (hoy da 409 y vuelve al dashboard) — en curso por @claude
+- Planes y upsell en varias secciones (hero, catálogo, herramienta, cursos, dashboard, nav) + copy desactualizado — en curso por @claude
 
 ## Pendiente
 
