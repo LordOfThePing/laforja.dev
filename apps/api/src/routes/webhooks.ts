@@ -1,13 +1,11 @@
-import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Db } from '../db/client.ts';
 import { subscriptionEvents, users } from '../db/schema.ts';
-import type { MercadoPago } from '../lib/mercadopago.ts';
+import { type MercadoPago, MercadoPagoError } from '../lib/mercadopago.ts';
 import { verifyMpSignature } from '../lib/mp-signature.ts';
 import { type UserUpdate, periodEnd, updateFromPreapproval, userIdFromReference } from '../lib/preapproval.ts';
-import { type LemonSqueezy, verifyLemonSignature } from '../lib/lemonsqueezy.ts';
-import { type VariantPlans, parseCustomData, updateFromSubscription } from '../lib/lemonsqueezy-sync.ts';
+import { applyPassPayment } from '../lib/pass.ts';
 import { type RateLimitRule, clientIp, rateLimit } from '../lib/rate-limit.ts';
 import { settleActivation } from '../lib/supersede.ts';
 
@@ -16,11 +14,6 @@ type Options = {
   mp: MercadoPago;
   webhookSecret: string;
   limit: RateLimitRule;
-  lemon?: {
-    client: LemonSqueezy;
-    webhookSecret: string;
-    variantPlans: VariantPlans;
-  };
 };
 
 async function resolveUpdate(
@@ -54,25 +47,7 @@ async function resolveUpdate(
   return { update: null, userId: null };
 }
 
-// Todos los subscription_* traen la suscripción en data, pero se vuelve a pedir a LS: los webhooks
-// pueden llegar desordenados y así se aplica siempre el estado vigente. Los de pagos
-// (subscription_payment_*) se ignoran: cada cobro dispara además un subscription_updated.
-const LEMON_SUBSCRIPTION_EVENTS = new Set([
-  'subscription_created',
-  'subscription_updated',
-  'subscription_cancelled',
-  'subscription_resumed',
-  'subscription_expired',
-  'subscription_paused',
-  'subscription_unpaused',
-]);
-
-type LemonEvent = {
-  meta?: { event_name?: string; custom_data?: unknown };
-  data?: { type?: string; id?: string | number };
-};
-
-export function webhookRoutes({ db, mp, webhookSecret, limit, lemon }: Options) {
+export function webhookRoutes({ db, mp, webhookSecret, limit }: Options) {
   const app = new Hono();
   // Antes de validar la firma: frena el spam antes de gastar HMAC y consultas a MP.
   app.use(rateLimit(limit, clientIp));
@@ -106,10 +81,25 @@ export function webhookRoutes({ db, mp, webhookSecret, limit, lemon }: Options) 
       .limit(1);
     if (seen) return c.json({ status: 'duplicate' });
 
+    // Pagos únicos (el pase internacional): lib/pass.ts deduplica por pago y estado, porque MP manda
+    // varias notificaciones con ids distintos para el mismo pago.
+    if (type === 'payment') {
+      let payment;
+      try {
+        payment = await mp.getPayment(dataId);
+      } catch (err) {
+        // La notificación de prueba del panel de MP trae un id que no existe.
+        if (err instanceof MercadoPagoError && err.status === 404) return c.json({ status: 'ignored' });
+        throw err;
+      }
+      const result = await applyPassPayment(db, mp, payment);
+      return c.json({ status: result === 'duplicate' ? 'duplicate' : 'processed', result });
+    }
+
     // Se consulta a MP antes de abrir la transacción: si MP falla respondemos 500 sin
     // registrar el evento, y el reintento de MP lo vuelve a procesar.
     const { update, userId } = await resolveUpdate(mp, type, dataId);
-    const activation = await settleActivation(db, { mp, lemon: lemon?.client }, userId, update);
+    const activation = await settleActivation(db, { mp }, userId, update);
 
     const status = await db.transaction(async (tx) => {
       const [owner] = userId
@@ -127,68 +117,6 @@ export function webhookRoutes({ db, mp, webhookSecret, limit, lemon }: Options) 
 
     return c.json({ status });
   });
-
-  if (lemon) {
-    app.post('/lemonsqueezy', async (c) => {
-      // LS firma el raw body: hay que leerlo antes de parsear.
-      const rawBody = await c.req.text();
-      const valid = verifyLemonSignature({
-        secret: lemon.webhookSecret,
-        header: c.req.header('x-signature'),
-        payload: rawBody,
-      });
-      if (!valid) return c.json({ error: 'invalid_signature' }, 401);
-
-      let event: LemonEvent;
-      try {
-        event = JSON.parse(rawBody) as LemonEvent;
-      } catch {
-        return c.json({ error: 'invalid_payload' }, 400);
-      }
-      const eventName = event.meta?.event_name;
-      if (!eventName) return c.json({ error: 'invalid_payload' }, 400);
-
-      // LS no manda un id de evento; los reintentos repiten el body tal cual, así que su hash sirve.
-      const providerEventId = `ls:${createHash('sha256').update(rawBody).digest('hex')}`;
-
-      const [seen] = await db
-        .select({ id: subscriptionEvents.id })
-        .from(subscriptionEvents)
-        .where(eq(subscriptionEvents.providerEventId, providerEventId))
-        .limit(1);
-      if (seen) return c.json({ status: 'duplicate' });
-
-      const { userId, plan } = parseCustomData(event.meta?.custom_data);
-      const subscriptionId = event.data?.type === 'subscriptions' && event.data.id !== undefined ? String(event.data.id) : null;
-      // Igual que MP: consultar fuera de la transacción. Si LS falla respondemos 502 sin registrar el
-      // evento y el reintento de LS lo reprocesa.
-      const update =
-        LEMON_SUBSCRIPTION_EVENTS.has(eventName) && subscriptionId
-          ? updateFromSubscription(await lemon.client.getSubscription(subscriptionId), {
-              userId,
-              plan,
-              variantPlans: lemon.variantPlans,
-            })
-          : null;
-      const activation = await settleActivation(db, { mp, lemon: lemon.client }, userId, update);
-
-      const status = await db.transaction(async (tx) => {
-        const [owner] = userId
-          ? await tx.select({ id: users.id }).from(users).where(eq(users.id, userId))
-          : [];
-        const inserted = await tx
-          .insert(subscriptionEvents)
-          .values({ providerEventId, eventType: eventName, userId: owner?.id ?? null, payload: event })
-          .onConflictDoNothing()
-          .returning({ id: subscriptionEvents.id });
-        if (inserted.length === 0) return 'duplicate';
-        if (update && activation.apply) await tx.update(users).set(update.set).where(update.where);
-        return 'processed';
-      });
-
-      return c.json({ status });
-    });
-  }
 
   return app;
 }

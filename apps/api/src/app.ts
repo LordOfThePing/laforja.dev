@@ -6,9 +6,7 @@ import type { Db } from './db/client.ts';
 import { type Mailer, MailerError } from './lib/mailer.ts';
 import { type MercadoPago, MercadoPagoError } from './lib/mercadopago.ts';
 import type { RateLimitRule } from './lib/rate-limit.ts';
-import { type LemonSqueezy, LemonSqueezyError } from './lib/lemonsqueezy.ts';
-import { variantPlans } from './lib/lemonsqueezy-sync.ts';
-import type { Plan } from './routes/subscription.ts';
+import type { UsdRate } from './lib/pass.ts';
 import type { AuthConfig } from './auth.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { certificatesRoutes } from './routes/certificates.ts';
@@ -29,13 +27,8 @@ type AppOptions = {
   frontendUrl: string;
   mp: MercadoPago;
   mpWebhookSecret: string;
-  // Lemon Squeezy queda apagado si no se pasa (ver index.ts): el endpoint responde 503
-  // provider_disabled y el webhook /webhooks/lemonsqueezy no se monta.
-  lemon?: {
-    client: LemonSqueezy;
-    webhookSecret: string;
-    variants: Record<Plan, string>;
-  };
+  // Cotización para cobrar el pase internacional en ARS si MP no acepta USD (ver lib/pass.ts).
+  usdRate: UsdRate;
   // null = newsletter apagada (sin RESEND_API_KEY): los endpoints responden newsletter_disabled.
   mailer?: Mailer | null;
   rateLimits?: Partial<RateLimits>;
@@ -73,7 +66,7 @@ export function createApp({
   frontendUrl,
   mp,
   mpWebhookSecret,
-  lemon,
+  usdRate,
   mailer = null,
   rateLimits,
   backupStateDir,
@@ -104,20 +97,15 @@ export function createApp({
   app.route('/api/courses', coursesRoutes(auth, limits.progress));
   app.route('/api', certificatesRoutes(auth, frontendUrl));
   app.route('/api/me', meRoutes(auth));
-  app.route('/api/prices', pricesRoutes(db, { lemonEnabled: lemon !== undefined }));
+  app.route('/api/prices', pricesRoutes(db));
   app.route(
     '/api/subscription',
     subscriptionRoutes({
       auth,
       backUrl: `${frontendUrl}/dashboard/gracias`,
+      passBackUrl: `${frontendUrl}/dashboard/gracias?pase=1`,
       mp,
-      lemon: lemon
-        ? {
-            client: lemon.client,
-            variants: lemon.variants,
-            redirectUrl: `${frontendUrl}/dashboard/gracias?provider=lemonsqueezy`,
-          }
-        : undefined,
+      usdRate,
     }),
   );
   app.route('/api/newsletter', newsletterRoutes({ db, mailer, frontendUrl, limit: limits.newsletter }));
@@ -130,9 +118,6 @@ export function createApp({
       mp,
       webhookSecret: mpWebhookSecret,
       limit: limits.webhook,
-      lemon: lemon
-        ? { client: lemon.client, webhookSecret: lemon.webhookSecret, variantPlans: variantPlans(lemon.variants) }
-        : undefined,
     }),
   );
 
@@ -140,7 +125,6 @@ export function createApp({
   app.onError((err, c) => {
     console.error(err);
     if (err instanceof MercadoPagoError) return c.json({ error: 'payment_provider_error' }, 502);
-    if (err instanceof LemonSqueezyError) return c.json({ error: 'payment_provider_error' }, 502);
     if (err instanceof MailerError) return c.json({ error: 'mailer_error' }, 502);
     return c.json({ error: 'internal_error' }, 500);
   });

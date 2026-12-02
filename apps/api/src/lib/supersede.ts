@@ -1,15 +1,14 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { users } from '../db/schema.ts';
-import type { LemonSqueezy } from './lemonsqueezy.ts';
 import type { MercadoPago } from './mercadopago.ts';
 
-export type SubscriptionRef = { provider: 'mercadopago' | 'lemonsqueezy'; id: string };
+export type SubscriptionRef = { provider: 'mercadopago'; id: string };
 
 type Row = typeof users.$inferSelect;
 export type PrevState = Pick<
   Row,
-  'subscriptionStatus' | 'subscriptionPlan' | 'paymentProvider' | 'subscriptionId' | 'lsSubscriptionId'
+  'subscriptionStatus' | 'subscriptionPlan' | 'paymentProvider' | 'subscriptionId'
 >;
 type Set = Partial<typeof users.$inferInsert>;
 
@@ -20,18 +19,21 @@ export type Activation = {
   cancel: SubscriptionRef | null;
 };
 
+// Solo las preapprovals se cancelan: un pase (mercadopago_pass) no se renueva, así que no hay
+// nada que bajar cuando lo reemplaza una suscripción. payment_provider null = usuario de MP de antes
+// de que existiera la columna.
+function isPreapproval(provider: PrevState['paymentProvider'] | undefined): boolean {
+  return provider !== 'mercadopago_pass' && provider !== 'lemonsqueezy';
+}
+
 function currentRef(prev: PrevState): SubscriptionRef | null {
   if (prev.subscriptionStatus !== 'active' && prev.subscriptionStatus !== 'paused') return null;
-  if (prev.paymentProvider === 'lemonsqueezy') {
-    return prev.lsSubscriptionId ? { provider: 'lemonsqueezy', id: prev.lsSubscriptionId } : null;
-  }
+  if (!isPreapproval(prev.paymentProvider)) return null;
   return prev.subscriptionId ? { provider: 'mercadopago', id: prev.subscriptionId } : null;
 }
 
 function incomingRef(set: Set): SubscriptionRef | null {
-  if (set.paymentProvider === 'lemonsqueezy') {
-    return set.lsSubscriptionId ? { provider: 'lemonsqueezy', id: set.lsSubscriptionId } : null;
-  }
+  if (!isPreapproval(set.paymentProvider)) return null;
   return set.subscriptionId ? { provider: 'mercadopago', id: set.subscriptionId } : null;
 }
 
@@ -61,7 +63,6 @@ export async function loadPrevState(db: Db, userId: string): Promise<PrevState |
       subscriptionPlan: users.subscriptionPlan,
       paymentProvider: users.paymentProvider,
       subscriptionId: users.subscriptionId,
-      lsSubscriptionId: users.lsSubscriptionId,
     })
     .from(users)
     .where(eq(users.id, userId));
@@ -69,18 +70,9 @@ export async function loadPrevState(db: Db, userId: string): Promise<PrevState |
 }
 
 // Idempotente: un reintento del webhook puede pedir de nuevo la misma baja.
-export async function cancelSuperseded(
-  ref: SubscriptionRef,
-  { mp, lemon }: { mp: MercadoPago; lemon?: LemonSqueezy },
-): Promise<void> {
-  if (ref.provider === 'mercadopago') {
-    const pre = await mp.getPreapproval(ref.id);
-    if (pre.status !== 'cancelled') await mp.cancelPreapproval(ref.id);
-    return;
-  }
-  if (!lemon) throw new Error(`No se puede cancelar la suscripción ${ref.id} de Lemon Squeezy: provider apagado`);
-  const sub = await lemon.getSubscription(ref.id);
-  if (sub.status !== 'cancelled' && sub.status !== 'expired') await lemon.cancelSubscription(ref.id);
+export async function cancelSuperseded(ref: SubscriptionRef, { mp }: { mp: MercadoPago }): Promise<void> {
+  const pre = await mp.getPreapproval(ref.id);
+  if (pre.status !== 'cancelled') await mp.cancelPreapproval(ref.id);
 }
 
 /**
@@ -89,7 +81,7 @@ export async function cancelSuperseded(
  */
 export async function settleActivation(
   db: Db,
-  providers: { mp: MercadoPago; lemon?: LemonSqueezy },
+  providers: { mp: MercadoPago },
   userId: string | null,
   update: { set: Set } | null,
   { dryRun = false }: { dryRun?: boolean } = {},

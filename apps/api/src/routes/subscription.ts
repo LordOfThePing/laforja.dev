@@ -3,14 +3,16 @@ import { Hono } from 'hono';
 import { type AuthConfig, type AuthEnv, requireAuth } from '../auth.ts';
 import { users } from '../db/schema.ts';
 import { hasSubscriptionAccess } from '../lib/access.ts';
-import type { MercadoPago } from '../lib/mercadopago.ts';
+import { type MercadoPago, MercadoPagoError, type Payment } from '../lib/mercadopago.ts';
+import { type UsdRate, applyPassPayment, createPassCheckout, parsePassReference } from '../lib/pass.ts';
 import { PROVIDER_CURRENCY, loadPrices } from '../lib/prices.ts';
-import type { LemonSqueezy } from '../lib/lemonsqueezy.ts';
 
 // Plan Oficial (basic): 3 desbloqueos/mes. Plan Maestro (pro): acceso ilimitado.
 // Los montos viven en la tabla plan_prices (editable desde el panel admin, ver lib/prices.ts).
 export type Plan = 'basic' | 'pro';
-export type PaymentProvider = 'mercadopago' | 'lemonsqueezy';
+// mercadopago: suscripción mensual en ARS (preapproval). mercadopago_pass: pase de 30 días en USD con
+// pago único (lib/pass.ts), para quien paga desde fuera de Argentina.
+export type PaymentProvider = 'mercadopago' | 'mercadopago_pass';
 
 export const PLAN_REASONS: Record<Plan, string> = {
   basic: 'La Forja — Suscripción Oficial',
@@ -38,27 +40,19 @@ function parsePlan(raw: unknown): Plan | null {
 
 function parseProvider(raw: unknown): PaymentProvider | null {
   if (raw === undefined || raw === null) return 'mercadopago';
-  return raw === 'mercadopago' || raw === 'lemonsqueezy' ? raw : null;
+  return raw === 'mercadopago' || raw === 'mercadopago_pass' ? raw : null;
 }
-
-export type LemonConfig = {
-  client: LemonSqueezy;
-  // Variant de LS por plan (LEMONSQUEEZY_VARIANT_BASIC/PRO). El monto no sale de la variant sino de
-  // plan_prices, vía custom_price.
-  variants: Record<Plan, string>;
-  redirectUrl: string;
-};
 
 type Options = {
   auth: AuthConfig;
-  // URL absoluta donde MP redirige al usuario al terminar el alta (viene resuelta desde app.ts).
+  // URLs absolutas donde MP devuelve al usuario al terminar de pagar (vienen resueltas desde app.ts).
   backUrl: string;
+  passBackUrl: string;
   mp: MercadoPago;
-  // Sin lemon = Lemon Squeezy apagado: pedir `provider:'lemonsqueezy'` responde 503 provider_disabled.
-  lemon?: LemonConfig;
+  usdRate: UsdRate;
 };
 
-export function subscriptionRoutes({ auth, backUrl, mp, lemon }: Options) {
+export function subscriptionRoutes({ auth, backUrl, passBackUrl, mp, usdRate }: Options) {
   const { db } = auth;
   const app = new Hono<AuthEnv>();
   app.use(requireAuth(auth));
@@ -67,30 +61,43 @@ export function subscriptionRoutes({ auth, backUrl, mp, lemon }: Options) {
     const user = c.get('user');
     const body = (await c.req.json().catch(() => null)) as { plan?: unknown; provider?: unknown } | null;
     const plan = parsePlan(body?.plan);
-    const subscribed = user.subscriptionStatus === 'active' && hasSubscriptionAccess(user);
-    // Oficial → Maestro sí: se paga el Maestro y, cuando se activa, el webhook cancela el Oficial
-    // (lib/supersede.ts). Cualquier otro cambio con una suscripción vigente se rechaza.
-    const upgrade = subscribed && user.subscriptionPlan === 'basic' && plan === 'pro';
-    if (subscribed && !upgrade) return c.json({ error: 'already_subscribed' }, 409);
-    if (!plan) return c.json({ error: 'invalid_plan' }, 400);
     const provider = parseProvider(body?.provider);
+    const subscribed = user.subscriptionStatus === 'active' && hasSubscriptionAccess(user);
+    // Oficial → Maestro sí: se paga el Maestro y, cuando se activa, se baja el Oficial
+    // (lib/supersede.ts, lib/pass.ts). Un pase vigente además se puede renovar antes de que venza
+    // (suma los días). Cualquier otro cambio con un plan vigente se rechaza.
+    const upgrade = subscribed && user.subscriptionPlan === 'basic' && plan === 'pro';
+    const renewPass =
+      subscribed &&
+      provider === 'mercadopago_pass' &&
+      user.paymentProvider === 'mercadopago_pass' &&
+      user.subscriptionPlan === plan;
+    if (subscribed && !upgrade && !renewPass) return c.json({ error: 'already_subscribed' }, 409);
+    if (!plan) return c.json({ error: 'invalid_plan' }, 400);
     if (!provider) return c.json({ error: 'invalid_provider' }, 400);
 
-    if (provider === 'lemonsqueezy') {
-      if (!lemon) return c.json({ error: 'provider_disabled' }, 503);
-      const prices = await loadPrices(db);
-      const checkout = await lemon.client.createCheckout({
-        variantId: lemon.variants[plan],
-        customPrice: prices[plan][PROVIDER_CURRENCY.lemonsqueezy],
-        email: user.email,
-        userId: user.id,
+    const prices = await loadPrices(db);
+
+    if (provider === 'mercadopago_pass') {
+      const checkout = await createPassCheckout(
+        { mp, usdRate },
+        {
+          plan,
+          usdCents: prices[plan][PROVIDER_CURRENCY.mercadopago_pass],
+          userId: user.id,
+          email: user.email,
+          backUrl: passBackUrl,
+        },
+      );
+      return c.json({
+        initPoint: checkout.initPoint,
+        preferenceId: checkout.preferenceId,
         plan,
-        redirectUrl: lemon.redirectUrl,
+        provider,
+        charge: { currency: checkout.currency, amount: checkout.amount },
       });
-      return c.json({ initPoint: checkout.url, checkoutId: checkout.id, plan, provider });
     }
 
-    const prices = await loadPrices(db);
     const preapproval = await mp.createPreapproval({
       reason: PLAN_REASONS[plan],
       // MP recibe el monto en unidades, no en centavos.
@@ -108,16 +115,38 @@ export function subscriptionRoutes({ auth, backUrl, mp, lemon }: Options) {
     });
   });
 
+  // La vuelta del checkout trae payment_id: se consulta el pago a MP y se aplica igual que el
+  // webhook, así el pase queda activo aunque la notificación tarde o no llegue.
+  app.post('/pass/confirm', async (c) => {
+    const user = c.get('user');
+    const body = (await c.req.json().catch(() => null)) as { paymentId?: unknown } | null;
+    const raw = body?.paymentId;
+    const paymentId = typeof raw === 'string' || typeof raw === 'number' ? String(raw) : '';
+    if (!/^\d{1,20}$/.test(paymentId)) return c.json({ error: 'invalid_payment' }, 400);
+    let payment: Payment;
+    try {
+      payment = await mp.getPayment(paymentId);
+    } catch (err) {
+      if (err instanceof MercadoPagoError && err.status === 404) return c.json({ error: 'invalid_payment' }, 404);
+      throw err;
+    }
+    // Sin esto cualquiera podría activarse con el payment_id de otro.
+    if (parsePassReference(payment.external_reference)?.userId !== user.id) {
+      return c.json({ error: 'invalid_payment' }, 404);
+    }
+    const result = await applyPassPayment(db, mp, payment);
+    return c.json({ status: payment.status, result });
+  });
+
   app.post('/cancel', async (c) => {
     const user = c.get('user');
     const active = user.subscriptionStatus === 'active' || user.subscriptionStatus === 'paused';
     if (!active) return c.json({ error: 'no_active_subscription' }, 409);
 
-    if (user.paymentProvider === 'lemonsqueezy') {
-      if (!lemon) return c.json({ error: 'provider_disabled' }, 503);
-      if (!user.lsSubscriptionId) return c.json({ error: 'no_active_subscription' }, 409);
-      await lemon.client.cancelSubscription(user.lsSubscriptionId);
-    } else {
+    // Un pase no se renueva: no hay nada que cancelar, vence solo.
+    if (user.paymentProvider === 'mercadopago_pass') return c.json({ error: 'one_time_payment' }, 409);
+    // Las suscripciones de Lemon Squeezy que quedaron son de test mode: se bajan solo acá.
+    if (user.paymentProvider !== 'lemonsqueezy') {
       if (!user.subscriptionId) return c.json({ error: 'no_active_subscription' }, 409);
       await mp.cancelPreapproval(user.subscriptionId);
     }

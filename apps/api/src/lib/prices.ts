@@ -8,9 +8,10 @@ export type Currency = 'ARS' | 'USD';
 // Montos en centavos.
 export type PriceTable = Record<Plan, Record<Currency, number>>;
 
+// ARS: suscripción mensual (preapproval). USD: pase de 30 días con pago único (lib/pass.ts).
 export const PROVIDER_CURRENCY: Record<PaymentProvider, Currency> = {
   mercadopago: 'ARS',
-  lemonsqueezy: 'USD',
+  mercadopago_pass: 'USD',
 };
 
 const PLANS: readonly Plan[] = ['basic', 'pro'];

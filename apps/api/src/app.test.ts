@@ -38,6 +38,7 @@ describe('GET /api/health', () => {
       frontendUrl: 'http://localhost:3000',
       mp: new FakeMercadoPago(),
       mpWebhookSecret: TEST_MP_WEBHOOK_SECRET,
+      usdRate: async () => 1000,
       log: false,
     });
     const originalError = console.error;

@@ -1,6 +1,8 @@
 import type {
   AuthorizedPayment,
   CreatePreapprovalInput,
+  CreatePreferenceInput,
+  Payment,
   MercadoPago,
   Preapproval,
   PreapprovalStatus,
@@ -11,6 +13,10 @@ export class FakeMercadoPago implements MercadoPago {
   preapprovals = new Map<string, Preapproval>();
   authorizedPayments = new Map<string, AuthorizedPayment>();
   created: CreatePreapprovalInput[] = [];
+  payments = new Map<string, Payment>();
+  preferences: CreatePreferenceInput[] = [];
+  // Como las cuentas de MP de Argentina: Checkout Pro rechaza USD con un 400.
+  rejectUsd = false;
   cancelled: string[] = [];
   failNext = false;
   failCancelNext = false;
@@ -39,6 +45,24 @@ export class FakeMercadoPago implements MercadoPago {
     this.created.push(input);
     this.preapprovals.set(id, pre);
     return pre;
+  }
+
+  async createPreference(input: CreatePreferenceInput) {
+    this.guard();
+    if (this.rejectUsd && input.currency === 'USD') {
+      throw new MercadoPagoError(400, '{"message":"currency_id invalid"}');
+    }
+    this.seq += 1;
+    this.preferences.push(input);
+    const id = `pref-${this.seq}`;
+    return { id, init_point: `https://mp.test/checkout/${id}` };
+  }
+
+  async getPayment(id: string) {
+    this.guard();
+    const payment = this.payments.get(id);
+    if (!payment) throw new MercadoPagoError(404, 'not found');
+    return payment;
   }
 
   async getPreapproval(id: string) {

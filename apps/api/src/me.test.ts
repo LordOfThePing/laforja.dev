@@ -25,7 +25,7 @@ type MeResponse = {
   subscription: {
     status: string;
     plan: 'basic' | 'pro' | null;
-    provider: 'mercadopago' | 'lemonsqueezy' | null;
+    provider: 'mercadopago' | 'mercadopago_pass' | 'lemonsqueezy' | null;
     currentPeriodEnd: string | null;
     hasAccess: boolean;
   };

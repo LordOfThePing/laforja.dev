@@ -229,7 +229,7 @@ describe('webhook subscription_preapproval', () => {
   });
 
   test('tipo desconocido: se guarda y responde 200', async () => {
-    const res = await webhook('payment', '999');
+    const res = await webhook('merchant_order', '999');
     expect(await res.json()).toEqual({ status: 'processed' });
   });
 });

@@ -33,7 +33,40 @@ export type CreatePreapprovalInput = {
   backUrl: string;
 };
 
+// Pago único de Checkout Pro (el pase internacional, ver lib/pass.ts).
+export type PaymentStatus =
+  | 'pending'
+  | 'approved'
+  | 'authorized'
+  | 'in_process'
+  | 'in_mediation'
+  | 'rejected'
+  | 'cancelled'
+  | 'refunded'
+  | 'charged_back';
+
+export type Payment = {
+  id: number | string;
+  status: PaymentStatus;
+  external_reference: string | null;
+  transaction_amount?: number | null;
+  currency_id?: string | null;
+};
+
+export type CreatePreferenceInput = {
+  title: string;
+  amount: number;
+  currency: 'ARS' | 'USD';
+  payerEmail: string;
+  externalReference: string;
+  backUrl: string;
+};
+
+export type Preference = { id: string; init_point: string };
+
 export interface MercadoPago {
+  createPreference(input: CreatePreferenceInput): Promise<Preference>;
+  getPayment(id: string): Promise<Payment>;
   createPreapproval(input: CreatePreapprovalInput): Promise<Preapproval & { init_point: string }>;
   getPreapproval(id: string): Promise<Preapproval>;
   cancelPreapproval(id: string): Promise<Preapproval>;
@@ -80,6 +113,17 @@ export function createMercadoPago(accessToken: string): MercadoPago {
         // Sin card_token_id, MP deja la suscripción pendiente y devuelve init_point para pagar.
         status: 'pending',
       }),
+    createPreference: (input) =>
+      call('POST', '/checkout/preferences', {
+        items: [{ title: input.title, quantity: 1, unit_price: input.amount, currency_id: input.currency }],
+        payer: { email: input.payerEmail },
+        external_reference: input.externalReference,
+        back_urls: { success: input.backUrl, pending: input.backUrl, failure: input.backUrl },
+        auto_return: 'approved',
+        // Un pase se paga con tarjeta al toque: efectivo (Rapipago, Pago Fácil) deja el pago colgado días.
+        payment_methods: { excluded_payment_types: [{ id: 'ticket' }, { id: 'atm' }], installments: 1 },
+      }),
+    getPayment: (id) => call('GET', `/v1/payments/${encodeURIComponent(id)}`),
     getPreapproval: (id) => call('GET', `/preapproval/${encodeURIComponent(id)}`),
     cancelPreapproval: (id) =>
       call('PUT', `/preapproval/${encodeURIComponent(id)}`, { status: 'cancelled' }),

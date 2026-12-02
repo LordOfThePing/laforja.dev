@@ -1,10 +1,8 @@
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { Db } from './db/client.ts';
 import { subscriptionEvents, users } from './db/schema.ts';
 import { type MercadoPago, MercadoPagoError, type Preapproval } from './lib/mercadopago.ts';
 import { updateFromPreapproval, userIdFromReference } from './lib/preapproval.ts';
-import { type LemonSqueezy, LemonSqueezyError, type LemonSubscription } from './lib/lemonsqueezy.ts';
-import { type VariantPlans, updateFromSubscription } from './lib/lemonsqueezy-sync.ts';
 import { settleActivation } from './lib/supersede.ts';
 
 const PAGE_SIZE = 50;
@@ -53,7 +51,7 @@ function sameState(a: UserState, b: UserState): boolean {
 export async function reconcileSubscriptions(
   db: Db,
   mp: MercadoPago,
-  { dryRun = false, lemon }: { dryRun?: boolean; lemon?: LemonSqueezy } = {},
+  { dryRun = false }: { dryRun?: boolean } = {},
 ): Promise<ReconcileResult> {
   const latestByUser = new Map<string, Preapproval>();
   for (const pre of await allAuthorized(mp)) {
@@ -66,7 +64,15 @@ export async function reconcileSubscriptions(
   const tracked = await db
     .select({ id: users.id, subscriptionId: users.subscriptionId })
     .from(users)
-    .where(and(isNotNull(users.subscriptionId), inArray(users.subscriptionStatus, ['active', 'paused'])));
+    .where(
+      and(
+        // Los pases guardan el id del pago en subscription_id: no son preapprovals. Los usuarios de
+        // antes de payment_provider lo tienen en null y son todos de MP.
+        or(isNull(users.paymentProvider), ne(users.paymentProvider, 'mercadopago_pass')),
+        isNotNull(users.subscriptionId),
+        inArray(users.subscriptionStatus, ['active', 'paused']),
+      ),
+    );
   for (const user of tracked) {
     if (latestByUser.has(user.id) || !user.subscriptionId) continue;
     try {
@@ -84,7 +90,7 @@ export async function reconcileSubscriptions(
   for (const [userId, pre] of latestByUser) {
     const update = updateFromPreapproval(pre);
     if (!update) continue;
-    const activation = await settleActivation(db, { mp, lemon }, userId, update, { dryRun });
+    const activation = await settleActivation(db, { mp }, userId, update, { dryRun });
     if (!activation.apply) continue;
 
     const change = await db.transaction(async (tx) => {
@@ -116,132 +122,7 @@ export async function reconcileSubscriptions(
   return { checked: latestByUser.size, changes };
 }
 
-async function allActiveLemon(lemon: LemonSqueezy): Promise<LemonSubscription[]> {
-  const found: LemonSubscription[] = [];
-  for (let page = 1; ; page += 1) {
-    const res = await lemon.listActiveSubscriptions({ page, size: 100 });
-    found.push(...res.data);
-    if (page >= res.lastPage || res.data.length === 0) return found;
-  }
-}
-
-type LemonState = Pick<
-  typeof users.$inferSelect,
-  'subscriptionStatus' | 'subscriptionPlan' | 'lsSubscriptionId' | 'currentPeriodEnd'
->;
-
-export type LemonReconcileChange = {
-  userId: string;
-  subscriptionId: string;
-  before: LemonState;
-  after: LemonState;
-};
-
-function sameLemonState(a: LemonState, b: LemonState): boolean {
-  return (
-    a.subscriptionStatus === b.subscriptionStatus &&
-    a.subscriptionPlan === b.subscriptionPlan &&
-    a.lsSubscriptionId === b.lsSubscriptionId &&
-    (a.currentPeriodEnd?.getTime() ?? null) === (b.currentPeriodEnd?.getTime() ?? null)
-  );
-}
-
-/**
- * Red de seguridad para Lemon Squeezy, mismo patrón que MP:
- * - Lista las suscripciones `active` del store. Fuera del webhook no hay custom_data, así que el
- *   usuario se busca por ls_subscription_id y, si todavía no estaba vinculada (se perdió el primer
- *   webhook), por el email con el que pagó.
- * - Usuarios con `payment_provider = 'lemonsqueezy'` active/paused cuya suscripción no apareció →
- *   se consulta una por una (así se ven las que LS canceló, venció o dejó en past_due).
- */
-export async function reconcileLemonSubscriptions(
-  db: Db,
-  lemon: LemonSqueezy,
-  variantPlans: VariantPlans,
-  { dryRun = false, mp }: { dryRun?: boolean; mp?: MercadoPago } = {},
-): Promise<{ checked: number; changes: LemonReconcileChange[] }> {
-  const userBySub = new Map<string, string>();
-  const subs = new Map<string, LemonSubscription>();
-
-  for (const sub of await allActiveLemon(lemon)) {
-    const [linked] = await db.select({ id: users.id }).from(users).where(eq(users.lsSubscriptionId, sub.id));
-    const [byEmail] =
-      linked || !sub.userEmail
-        ? []
-        : await db.select({ id: users.id }).from(users).where(eq(sql`lower(${users.email})`, sub.userEmail.toLowerCase()));
-    const owner = linked ?? byEmail;
-    if (!owner) continue;
-    userBySub.set(sub.id, owner.id);
-    subs.set(sub.id, sub);
-  }
-
-  const tracked = await db
-    .select({ id: users.id, lsSubscriptionId: users.lsSubscriptionId })
-    .from(users)
-    .where(
-      and(
-        eq(users.paymentProvider, 'lemonsqueezy'),
-        isNotNull(users.lsSubscriptionId),
-        inArray(users.subscriptionStatus, ['active', 'paused']),
-      ),
-    );
-  for (const user of tracked) {
-    if (!user.lsSubscriptionId || subs.has(user.lsSubscriptionId)) continue;
-    try {
-      subs.set(user.lsSubscriptionId, await lemon.getSubscription(user.lsSubscriptionId));
-      userBySub.set(user.lsSubscriptionId, user.id);
-    } catch (err) {
-      if (!(err instanceof LemonSqueezyError && err.status === 404)) throw err;
-      console.warn(`reconcile lemonsqueezy: no se encuentra ${user.lsSubscriptionId} del usuario ${user.id}`);
-    }
-  }
-
-  const runId = new Date().toISOString();
-  const changes: LemonReconcileChange[] = [];
-  for (const sub of subs.values()) {
-    const userId = userBySub.get(sub.id);
-    if (!userId) continue;
-    const update = updateFromSubscription(sub, { userId, plan: null, variantPlans });
-    if (!update) continue;
-    if (mp) {
-      const activation = await settleActivation(db, { mp, lemon }, userId, update, { dryRun });
-      if (!activation.apply) continue;
-    }
-
-    const change = await db.transaction(async (tx) => {
-      const [before] = await tx
-        .select({
-          subscriptionStatus: users.subscriptionStatus,
-          subscriptionPlan: users.subscriptionPlan,
-          lsSubscriptionId: users.lsSubscriptionId,
-          currentPeriodEnd: users.currentPeriodEnd,
-        })
-        .from(users)
-        .where(update.where);
-      if (!before) return null;
-      const after = { ...before, ...update.set } as LemonState;
-      if (sameLemonState(before, after)) return null;
-      if (!dryRun) {
-        await tx.update(users).set(update.set).where(update.where);
-        await tx.insert(subscriptionEvents).values({
-          providerEventId: `reconcile:ls:${sub.id}:${runId}`,
-          eventType: 'reconciliation',
-          userId,
-          payload: { subscription: { id: sub.id, status: sub.status, renews_at: sub.renewsAt, ends_at: sub.endsAt }, before, after },
-        });
-      }
-      return { userId, subscriptionId: sub.id, before, after };
-    });
-    if (change) changes.push(change);
-  }
-
-  return { checked: subs.size, changes };
-}
-
-type ReconcilerDeps = {
-  mp: MercadoPago;
-  lemon?: { client: LemonSqueezy; variantPlans: VariantPlans };
-};
+type ReconcilerDeps = { mp: MercadoPago };
 
 export function startReconciler(db: Db, deps: ReconcilerDeps, intervalMs: number, firstRunDelayMs = 60_000) {
   let running = false;
@@ -249,17 +130,10 @@ export function startReconciler(db: Db, deps: ReconcilerDeps, intervalMs: number
     if (running) return;
     running = true;
     try {
-      const mpResult = await reconcileSubscriptions(db, deps.mp, { lemon: deps.lemon?.client });
+      const mpResult = await reconcileSubscriptions(db, deps.mp);
       console.log(`reconcile mp: ${mpResult.checked} revisadas, ${mpResult.changes.length} corregidas`);
       for (const c of mpResult.changes) {
         console.log(`reconcile mp: usuario ${c.userId} (${c.preapprovalId}): ${c.before.subscriptionStatus} → ${c.after.subscriptionStatus}`);
-      }
-      if (deps.lemon) {
-        const lsResult = await reconcileLemonSubscriptions(db, deps.lemon.client, deps.lemon.variantPlans, { mp: deps.mp });
-        console.log(`reconcile lemonsqueezy: ${lsResult.checked} revisadas, ${lsResult.changes.length} corregidas`);
-        for (const c of lsResult.changes) {
-          console.log(`reconcile lemonsqueezy: usuario ${c.userId} (${c.subscriptionId}): ${c.before.subscriptionStatus} → ${c.after.subscriptionStatus}`);
-        }
       }
     } catch (err) {
       console.error('reconcile: falló, se reintenta en la próxima corrida', err);

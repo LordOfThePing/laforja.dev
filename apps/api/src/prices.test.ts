@@ -2,19 +2,15 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import type { createApp } from './app.ts';
 import { planFromPreapproval } from './routes/subscription.ts';
 import type { FakeMercadoPago } from './test/fake-mp.ts';
-import type { FakeLemonSqueezy } from './test/fake-lemonsqueezy.ts';
 import { createTestApp, makeToken } from './test/setup.ts';
 
 let app: ReturnType<typeof createApp>;
 let mp: FakeMercadoPago;
-let lemon: FakeLemonSqueezy;
 let adminToken: string;
 let userToken: string;
 
 beforeAll(async () => {
-  const created = await createTestApp(undefined, undefined, undefined, { lemon: true });
-  ({ app, mp } = created);
-  lemon = created.lemon!;
+  ({ app, mp } = await createTestApp());
   adminToken = await makeToken({ sub: 'google-admin-precios', email: 'admin@example.com' });
   userToken = await makeToken({ sub: 'google-comun-precios', email: 'comun-precios@example.com' });
 });
@@ -27,12 +23,12 @@ function req(method: string, path: string, token?: string, body?: unknown) {
 }
 
 describe('GET /api/prices', () => {
-  test('público: devuelve los montos de la migración y los providers activos', async () => {
+  test('público: devuelve los montos de la migración y los días del pase', async () => {
     const res = await req('GET', '/api/prices');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       prices: { basic: { ARS: 699900, USD: 700 }, pro: { ARS: 1999900, USD: 2000 } },
-      providers: { mercadopago: true, lemonsqueezy: true },
+      passDays: 30,
     });
   });
 });
@@ -73,8 +69,8 @@ describe('/api/admin/prices', () => {
     expect((await req('POST', '/api/subscription/create', buyer, { plan: 'pro' })).status).toBe(200);
     expect(mp.created.at(-1)).toMatchObject({ reason: 'La Forja — Suscripción Maestro', amount: 24999.5 });
 
-    expect((await req('POST', '/api/subscription/create', buyer, { plan: 'pro', provider: 'lemonsqueezy' })).status).toBe(200);
-    expect(lemon.checkouts.at(-1)).toMatchObject({ plan: 'pro', variantId: '1002', customPrice: 2499 });
+    expect((await req('POST', '/api/subscription/create', buyer, { plan: 'pro', provider: 'mercadopago_pass' })).status).toBe(200);
+    expect(mp.preferences.at(-1)).toMatchObject({ amount: 24.99, currency: 'USD' });
   });
 });
 

@@ -19,7 +19,8 @@ beforeAll(async () => {
   ({ app: bare } = await createTestApp());
   adminToken = await makeToken({ sub: 'google-admin', email: 'admin@example.com' });
   userToken = await makeToken({ sub: 'google-comun', email: 'comun@example.com' });
-});
+  // Dos bases PGlite con todas las migraciones: con la suite entera en paralelo pasa los 5 s default.
+}, 30_000);
 
 afterAll(() => rm(dir, { recursive: true, force: true }));
 

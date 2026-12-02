@@ -25,9 +25,10 @@ export const subscriptionStatus = pgEnum('subscription_status', [
 // 'basic' = plan Oficial (3 desbloqueos/mes); 'pro' = plan Maestro (acceso total).
 export const subscriptionPlan = pgEnum('subscription_plan', ['basic', 'pro']);
 
-// MercadoPago cobra en ARS (Argentina); Lemon Squeezy cobra en USD (internacional, merchant of record).
+// mercadopago: suscripción mensual en ARS. mercadopago_pass: pase de 30 días en USD con pago único
+// (lib/pass.ts). lemonsqueezy queda por filas viejas de test mode: ya no se cobra por ahí.
 // null en users = nunca se suscribió.
-export const paymentProvider = pgEnum('payment_provider', ['mercadopago', 'lemonsqueezy']);
+export const paymentProvider = pgEnum('payment_provider', ['mercadopago', 'lemonsqueezy', 'mercadopago_pass']);
 
 export const toolTier = pgEnum('tool_tier', ['free', 'premium']);
 
@@ -43,8 +44,9 @@ export const users = pgTable('users', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   subscriptionStatus: subscriptionStatus('subscription_status').notNull().default('none'),
   subscriptionPlan: subscriptionPlan('subscription_plan'),
-  // subscription_id guarda el id de la preapproval de MP cuando paymentProvider = 'mercadopago'.
-  // Para Lemon Squeezy la referencia es lsSubscriptionId.
+  // subscription_id guarda el id de la preapproval de MP cuando paymentProvider = 'mercadopago', y el
+  // del pago que activó el pase vigente cuando es 'mercadopago_pass'.
+  // ls_* quedan de la integración con Lemon Squeezy (test mode, dada de baja).
   subscriptionId: text('subscription_id'),
   paymentProvider: paymentProvider('payment_provider'),
   lsCustomerId: text('ls_customer_id'),
@@ -98,16 +100,16 @@ export const unlocks = pgTable(
 export const subscriptionEvents = pgTable('subscription_events', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
-  // Id del evento prefijado por provider: `mp:<id>` o `ls:<sha256 del body>`.
-  // El unique garantiza idempotencia aunque MP o Lemon Squeezy reintenten el webhook.
+  // Id del evento prefijado por provider: `mp:<id>`, `mp:pass:<payment id>:<estado>` (lib/pass.ts) o
+  // `ls:<sha256 del body>` (histórico). El unique garantiza idempotencia aunque MP reintente el webhook.
   providerEventId: text('provider_event_id').notNull().unique(),
   eventType: text('event_type').notNull(),
   payload: jsonb('payload').notNull(),
   receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-// Precio vigente por plan y moneda, editable desde el panel admin. ARS lo cobra MercadoPago y USD
-// Lemon Squeezy. Cambiarlo afecta solo las altas nuevas: las suscripciones existentes siguen con el monto
+// Precio vigente por plan y moneda, editable desde el panel admin. ARS es la cuota mensual y USD el
+// pase de 30 días (los dos por MercadoPago). Cambiarlo afecta solo las altas nuevas: las suscripciones existentes siguen con el monto
 // con el que se crearon. `amount` va en centavos para no arrastrar decimales de punto flotante.
 export const planPrices = pgTable(
   'plan_prices',

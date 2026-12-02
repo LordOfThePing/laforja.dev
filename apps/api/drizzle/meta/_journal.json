@@ -92,6 +92,13 @@
       "when": 1793318400000,
       "tag": "0012_lemonsqueezy",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1793404800000,
+      "tag": "0013_mercadopago_pass",
+      "breakpoints": true
     }
   ]
 }
