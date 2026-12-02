@@ -4,6 +4,7 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
+- Pase USD: renovación solo en los últimos días (sin pagar de más) y moneda ARS/USD a elección del usuario — en curso por @claude
 
 ## Pendiente
 
