@@ -4,6 +4,7 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
+- Volver a ofrecer la suscripción mensual a quien paga en ARS (1 año sigue como pago único ARS/USD) — en curso por @claude
 
 ## Pendiente
 
