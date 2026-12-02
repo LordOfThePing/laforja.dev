@@ -156,6 +156,27 @@ Cualquier otro error de MP corta la corrida y se reintenta en la siguiente.
 A mano, en el VPS: `make reconcile DRY=1` muestra qué cambiaría sin escribir;
 `make reconcile` lo aplica.
 
+### Upgrade Oficial → Maestro
+
+Con una suscripción Oficial vigente, `POST /api/subscription/create` acepta
+`plan: "pro"` (por cualquiera de los dos providers); cualquier otra combinación con
+una suscripción activa sigue dando `409 already_subscribed`. No hay prorrateo: se
+paga el Maestro completo y el Oficial se cancela.
+
+Cuando el webhook (o la reconciliación) activa una suscripción con otro id que la
+vigente del usuario, `lib/supersede.ts` decide:
+
+- **Maestro que llega sobre un Oficial** → se aplica y se cancela el Oficial en su
+  provider (MP `PUT /preapproval/:id` o LS `DELETE /v1/subscriptions/:id`, aunque
+  sea de otro provider que el nuevo).
+- **Oficial que llega sobre un Maestro** (webhook atrasado, checkout viejo pagado
+  tarde) → no se aplica y se cancela el que llega.
+
+La baja va **antes** de escribir en la base: si el provider falla, el webhook
+responde `502` sin registrar el evento y el reintento vuelve a intentarla (la baja
+es idempotente). El webhook de la baja vieja no toca al usuario porque ya no es su
+suscripción vigente. En `make reconcile DRY=1` solo se decide, no se cancela nada.
+
 ### Cancelación
 
 1. Usuario en `/dashboard` → "Cancelar suscripción" → "Sí, cancelar"

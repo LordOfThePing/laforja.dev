@@ -5,6 +5,7 @@ import { type MercadoPago, MercadoPagoError, type Preapproval } from './lib/merc
 import { updateFromPreapproval, userIdFromReference } from './lib/preapproval.ts';
 import { type LemonSqueezy, LemonSqueezyError, type LemonSubscription } from './lib/lemonsqueezy.ts';
 import { type VariantPlans, updateFromSubscription } from './lib/lemonsqueezy-sync.ts';
+import { settleActivation } from './lib/supersede.ts';
 
 const PAGE_SIZE = 50;
 
@@ -52,7 +53,7 @@ function sameState(a: UserState, b: UserState): boolean {
 export async function reconcileSubscriptions(
   db: Db,
   mp: MercadoPago,
-  { dryRun = false }: { dryRun?: boolean } = {},
+  { dryRun = false, lemon }: { dryRun?: boolean; lemon?: LemonSqueezy } = {},
 ): Promise<ReconcileResult> {
   const latestByUser = new Map<string, Preapproval>();
   for (const pre of await allAuthorized(mp)) {
@@ -83,6 +84,8 @@ export async function reconcileSubscriptions(
   for (const [userId, pre] of latestByUser) {
     const update = updateFromPreapproval(pre);
     if (!update) continue;
+    const activation = await settleActivation(db, { mp, lemon }, userId, update, { dryRun });
+    if (!activation.apply) continue;
 
     const change = await db.transaction(async (tx) => {
       const [before] = await tx
@@ -155,7 +158,7 @@ export async function reconcileLemonSubscriptions(
   db: Db,
   lemon: LemonSqueezy,
   variantPlans: VariantPlans,
-  { dryRun = false }: { dryRun?: boolean } = {},
+  { dryRun = false, mp }: { dryRun?: boolean; mp?: MercadoPago } = {},
 ): Promise<{ checked: number; changes: LemonReconcileChange[] }> {
   const userBySub = new Map<string, string>();
   const subs = new Map<string, LemonSubscription>();
@@ -200,6 +203,10 @@ export async function reconcileLemonSubscriptions(
     if (!userId) continue;
     const update = updateFromSubscription(sub, { userId, plan: null, variantPlans });
     if (!update) continue;
+    if (mp) {
+      const activation = await settleActivation(db, { mp, lemon }, userId, update, { dryRun });
+      if (!activation.apply) continue;
+    }
 
     const change = await db.transaction(async (tx) => {
       const [before] = await tx
@@ -242,13 +249,13 @@ export function startReconciler(db: Db, deps: ReconcilerDeps, intervalMs: number
     if (running) return;
     running = true;
     try {
-      const mpResult = await reconcileSubscriptions(db, deps.mp);
+      const mpResult = await reconcileSubscriptions(db, deps.mp, { lemon: deps.lemon?.client });
       console.log(`reconcile mp: ${mpResult.checked} revisadas, ${mpResult.changes.length} corregidas`);
       for (const c of mpResult.changes) {
         console.log(`reconcile mp: usuario ${c.userId} (${c.preapprovalId}): ${c.before.subscriptionStatus} → ${c.after.subscriptionStatus}`);
       }
       if (deps.lemon) {
-        const lsResult = await reconcileLemonSubscriptions(db, deps.lemon.client, deps.lemon.variantPlans);
+        const lsResult = await reconcileLemonSubscriptions(db, deps.lemon.client, deps.lemon.variantPlans, { mp: deps.mp });
         console.log(`reconcile lemonsqueezy: ${lsResult.checked} revisadas, ${lsResult.changes.length} corregidas`);
         for (const c of lsResult.changes) {
           console.log(`reconcile lemonsqueezy: usuario ${c.userId} (${c.subscriptionId}): ${c.before.subscriptionStatus} → ${c.after.subscriptionStatus}`);

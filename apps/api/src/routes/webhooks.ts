@@ -9,6 +9,7 @@ import { type UserUpdate, periodEnd, updateFromPreapproval, userIdFromReference 
 import { type LemonSqueezy, verifyLemonSignature } from '../lib/lemonsqueezy.ts';
 import { type VariantPlans, parseCustomData, updateFromSubscription } from '../lib/lemonsqueezy-sync.ts';
 import { type RateLimitRule, clientIp, rateLimit } from '../lib/rate-limit.ts';
+import { settleActivation } from '../lib/supersede.ts';
 
 type Options = {
   db: Db;
@@ -108,6 +109,7 @@ export function webhookRoutes({ db, mp, webhookSecret, limit, lemon }: Options) 
     // Se consulta a MP antes de abrir la transacción: si MP falla respondemos 500 sin
     // registrar el evento, y el reintento de MP lo vuelve a procesar.
     const { update, userId } = await resolveUpdate(mp, type, dataId);
+    const activation = await settleActivation(db, { mp, lemon: lemon?.client }, userId, update);
 
     const status = await db.transaction(async (tx) => {
       const [owner] = userId
@@ -119,7 +121,7 @@ export function webhookRoutes({ db, mp, webhookSecret, limit, lemon }: Options) 
         .onConflictDoNothing()
         .returning({ id: subscriptionEvents.id });
       if (inserted.length === 0) return 'duplicate';
-      if (update) await tx.update(users).set(update.set).where(update.where);
+      if (update && activation.apply) await tx.update(users).set(update.set).where(update.where);
       return 'processed';
     });
 
@@ -168,6 +170,7 @@ export function webhookRoutes({ db, mp, webhookSecret, limit, lemon }: Options) 
               variantPlans: lemon.variantPlans,
             })
           : null;
+      const activation = await settleActivation(db, { mp, lemon: lemon.client }, userId, update);
 
       const status = await db.transaction(async (tx) => {
         const [owner] = userId
@@ -179,7 +182,7 @@ export function webhookRoutes({ db, mp, webhookSecret, limit, lemon }: Options) 
           .onConflictDoNothing()
           .returning({ id: subscriptionEvents.id });
         if (inserted.length === 0) return 'duplicate';
-        if (update) await tx.update(users).set(update.set).where(update.where);
+        if (update && activation.apply) await tx.update(users).set(update.set).where(update.where);
         return 'processed';
       });
 

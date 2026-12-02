@@ -65,12 +65,13 @@ export function subscriptionRoutes({ auth, backUrl, mp, lemon }: Options) {
 
   app.post('/create', async (c) => {
     const user = c.get('user');
-    if (user.subscriptionStatus === 'active' && hasSubscriptionAccess(user)) {
-      return c.json({ error: 'already_subscribed' }, 409);
-    }
-
     const body = (await c.req.json().catch(() => null)) as { plan?: unknown; provider?: unknown } | null;
     const plan = parsePlan(body?.plan);
+    const subscribed = user.subscriptionStatus === 'active' && hasSubscriptionAccess(user);
+    // Oficial → Maestro sí: se paga el Maestro y, cuando se activa, el webhook cancela el Oficial
+    // (lib/supersede.ts). Cualquier otro cambio con una suscripción vigente se rechaza.
+    const upgrade = subscribed && user.subscriptionPlan === 'basic' && plan === 'pro';
+    if (subscribed && !upgrade) return c.json({ error: 'already_subscribed' }, 409);
     if (!plan) return c.json({ error: 'invalid_plan' }, 400);
     const provider = parseProvider(body?.provider);
     if (!provider) return c.json({ error: 'invalid_provider' }, 400);

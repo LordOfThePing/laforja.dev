@@ -242,6 +242,33 @@ describe('webhook /webhooks/lemonsqueezy', () => {
   });
 });
 
+describe('upgrade Oficial → Maestro con Lemon Squeezy', () => {
+  test('al activarse el Maestro se cancela el Oficial en LS', async () => {
+    const { token, id } = await newUser();
+    const oldSub = await subscribe(id, token, 'basic');
+    const newSub = await subscribe(id, token, 'pro');
+    expect(await getUser(id)).toMatchObject({ subscriptionPlan: 'pro', lsSubscriptionId: newSub.id });
+    expect(lemon.cancelled).toContain(oldSub.id);
+
+    await webhook('subscription_cancelled', oldSub.id, { user_id: id, plan: 'basic' });
+    expect((await getUser(id)).subscriptionStatus).toBe('active');
+  });
+
+  test('pasar de Oficial en MP a Maestro en LS cancela la preapproval de MP', async () => {
+    const { token, id } = await newUser();
+    const res = await post('/api/subscription/create', token, { plan: 'basic' });
+    const { preapprovalId } = (await res.json()) as { preapprovalId: string };
+    await db
+      .update(users)
+      .set({ subscriptionStatus: 'active', subscriptionPlan: 'basic', paymentProvider: 'mercadopago', subscriptionId: preapprovalId })
+      .where(eq(users.id, id));
+
+    await subscribe(id, token, 'pro');
+    expect(await getUser(id)).toMatchObject({ subscriptionPlan: 'pro', paymentProvider: 'lemonsqueezy' });
+    expect(mp.cancelled).toContain(preapprovalId);
+  });
+});
+
 describe('POST /api/subscription/cancel con Lemon Squeezy', () => {
   test('cancela en LS, no en MP, y conserva el período pago', async () => {
     const { token, id } = await newUser();

@@ -13,6 +13,7 @@ export class FakeMercadoPago implements MercadoPago {
   created: CreatePreapprovalInput[] = [];
   cancelled: string[] = [];
   failNext = false;
+  failCancelNext = false;
   private seq = 0;
 
   private guard() {
@@ -49,6 +50,10 @@ export class FakeMercadoPago implements MercadoPago {
 
   async cancelPreapproval(id: string) {
     this.guard();
+    if (this.failCancelNext) {
+      this.failCancelNext = false;
+      throw new MercadoPagoError(500, 'falla simulada al cancelar');
+    }
     const pre = await this.getPreapproval(id);
     pre.status = 'cancelled';
     this.cancelled.push(id);
