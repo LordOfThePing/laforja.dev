@@ -5,6 +5,7 @@ Ver `CLAUDE.md` (§2) para el workflow.
 
 ---
 
+- 2026-12-02 — Pase USD: renovación solo en los últimos 5 días (reembolso de pagos de más) y moneda ARS/USD a elección — b3eab17, df5fe2a, 836e430
 - 2026-12-02 — Cobro internacional con pase de 30 días en USD por MP Checkout Pro (reemplaza Lemon Squeezy) y planes en USD — cb6295a, a0648d8, 1237b57
 - 2026-12-01 — Upgrade Oficial → Maestro (el webhook cancela la suscripción reemplazada) — af59874
 - 2026-12-01 — Planes y upsell en hero, catálogo, herramienta, cursos, cuenta y nav + copy de planes al día — 9c3ec66
