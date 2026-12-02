@@ -12,10 +12,22 @@ export function formatPrice(amount: number, currency: Currency): string {
   return `${PREFIX[currency]}${format.format(amount / 100)}`;
 }
 
-// ?region= manda; si no, el país que agrega Cloudflare (CF-IPCountry). Sin header (local) es AR.
+// La moneda la elige el usuario: ?region= (el toggle) y, después, la cookie que deja el middleware.
+// El país de Cloudflare (CF-IPCountry) solo decide la primera vista. Sin nada (local) es ARS.
+export const REGION_COOKIE = 'lf_moneda';
+
+export function parseRegion(value: string | null | undefined): Region | null {
+  return value === 'ar' || value === 'intl' ? value : null;
+}
+
+function cookieRegion(request: Request): Region | null {
+  const match = /(?:^|;\s*)lf_moneda=([^;]+)/.exec(request.headers.get('cookie') ?? '');
+  return parseRegion(match?.[1]);
+}
+
 export function resolveRegion(request: Request, url: URL): Region {
-  const param = url.searchParams.get('region');
-  if (param === 'ar' || param === 'intl') return param;
+  const chosen = parseRegion(url.searchParams.get('region')) ?? cookieRegion(request);
+  if (chosen) return chosen;
   const country = request.headers.get('cf-ipcountry');
   return country && country !== 'AR' && country !== 'XX' ? 'intl' : 'ar';
 }
@@ -33,6 +45,21 @@ export function regionCurrency(region: Region): Currency {
 export function passDays(prices: Prices | null): number {
   return prices?.passDays ?? 30;
 }
+
+export function renewWindowDays(prices: Prices | null): number {
+  return prices?.renewWindowDays ?? 5;
+}
+
+// Desde cuándo se puede volver a comprar un pase que vence en `periodEnd`.
+export function renewFrom(periodEnd: string | null, prices: Prices | null): Date | null {
+  if (!periodEnd) return null;
+  return new Date(new Date(periodEnd).getTime() - renewWindowDays(prices) * 24 * 60 * 60 * 1000);
+}
+
+export const REGION_LABEL: Record<Region, { name: string; detail: string }> = {
+  ar: { name: 'Pesos (ARS)', detail: 'suscripción mensual' },
+  intl: { name: 'Dólares (USD)', detail: 'pago único por 30 días' },
+};
 
 // Lo que va al lado del monto: "ARS / mes" o "USD / 30 días".
 export function pricePer(region: Region, prices: Prices | null): string {

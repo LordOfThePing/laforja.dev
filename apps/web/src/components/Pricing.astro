@@ -1,7 +1,7 @@
 ---
 // Pricing: tres niveles — Aprendiz (gratis), Oficial, Maestro.
 import { type Plan, getPrices } from '~/lib/api';
-import { formatPrice, passDays, pricePer, regionCurrency, resolveRegion } from '~/lib/pricing';
+import { REGION_LABEL, type Region, formatPrice, passDays, pricePer, regionCurrency, resolveRegion } from '~/lib/pricing';
 import { PLAN_FEATURES, PLAN_TAGLINE } from '~/lib/plans';
 
 const pricing = await getPrices();
@@ -10,8 +10,7 @@ const currency = regionCurrency(region);
 const per = pricePer(region, pricing);
 const days = passDays(pricing);
 const price = (plan: Plan) => (pricing ? formatPrice(pricing.prices[plan][currency], currency) : null);
-const other = region === 'ar' ? 'intl' : 'ar';
-const otherCurrency = regionCurrency(other);
+const regions: Region[] = ['ar', 'intl'];
 const subscribeHref = (plan: Plan) => `/suscripcion?region=${region}&plan=${plan}#planes`;
 ---
 
@@ -27,6 +26,20 @@ const subscribeHref = (plan: Plan) => `/suscripcion?region=${region}&plan=${plan
       </p>
     </header>
 
+    <nav class="currency" aria-label="Moneda">
+      <span class="currency__lbl mono">Pagás en</span>
+      {regions.map((r) => (
+        <a
+          href={`/?region=${r}#suscripcion`}
+          class:list={['currency__opt', { 'currency__opt--on': region === r }]}
+          aria-current={region === r ? 'true' : undefined}
+        >
+          {REGION_LABEL[r].name}
+          <span class="currency__detail mono">{REGION_LABEL[r].detail}</span>
+        </a>
+      ))}
+    </nav>
+
     <ul class="pricing__trust" aria-label="Condiciones">
       {region === 'ar' ? (
         <>
@@ -36,11 +49,11 @@ const subscribeHref = (plan: Plan) => `/suscripcion?region=${region}&plan=${plan
       ) : (
         <>
           <li>Pago único: {days} días de acceso, sin renovación automática</li>
-          <li>Renovás cuando quieras y se suman los días</li>
+          <li>Si no renovás, volvés al plan gratis</li>
         </>
       )}
       <li>Pasás de Oficial a Maestro cuando quieras</li>
-      <li>Pago con MercadoPago: pesos en Argentina, dólares con tarjeta desde el exterior</li>
+      <li>Pago con MercadoPago, en pesos o en dólares: elegís vos</li>
     </ul>
 
     <div class="pricing__grid">
@@ -99,14 +112,39 @@ const subscribeHref = (plan: Plan) => `/suscripcion?region=${region}&plan=${plan
       </article>
     </div>
 
-    <p class="pricing__alt">
-      {region === 'ar' ? '¿Pagás desde fuera de Argentina?' : '¿Estás en Argentina?'}
-      {' '}<a href={`/?region=${other}#suscripcion`}>Ver precios en {otherCurrency}</a>
-    </p>
   </div>
 </section>
 
 <style>
+  .currency {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 20px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--bg-elev);
+  }
+  .currency__lbl { padding-inline: 10px 4px; font-size: 11px; color: var(--ink-mute); }
+  .currency__opt {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 7px 16px;
+    border-radius: 999px;
+    color: var(--ink-dim);
+    font-size: 14px;
+    text-decoration: none;
+  }
+  .currency__opt:hover { color: var(--ink); }
+  .currency__opt--on { background: var(--bg-elev-2); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(255,176,103,0.35); }
+  .currency__detail { font-size: 10.5px; color: var(--ink-mute); }
+
   .pricing {
     padding-block: clamp(60px, 8vw, 120px);
   }

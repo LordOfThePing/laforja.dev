@@ -4,7 +4,7 @@ import Base from '~/layouts/Base.astro';
 import Nav from '~/components/Nav.astro';
 import Footer from '~/components/Footer.astro';
 import { type Me, type Plan, type Provider, createSubscription, formatDate, getMe, getPrices } from '~/lib/api';
-import { PROVIDER_LABEL, REGION_PROVIDER, type Region, formatPrice, passDays, pricePer, regionCurrency, resolveRegion } from '~/lib/pricing';
+import { PROVIDER_LABEL, REGION_LABEL, REGION_PROVIDER, type Region, formatPrice, passDays, pricePer, regionCurrency, renewFrom, renewWindowDays, resolveRegion } from '~/lib/pricing';
 import { loginUrl } from '~/lib/redirect';
 import { PLAN_FEATURES, PLAN_TAGLINE } from '~/lib/plans';
 
@@ -15,6 +15,7 @@ if (!user) return Astro.redirect(loginUrl(`/suscripcion${Astro.url.search}`));
 const pricing = await getPrices();
 let region: Region = resolveRegion(Astro.request, Astro.url);
 let providerError: Provider | null = null;
+let tooEarly = false;
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -27,9 +28,14 @@ if (Astro.request.method === 'POST') {
     const result = await createSubscription(user, plan, provider);
     if (result.ok) return Astro.redirect(result.initPoint, 303);
     if (result.reason === 'already_subscribed') return Astro.redirect('/dashboard', 303);
-    providerError = provider;
+    if (result.reason === 'renewal_too_early') {
+      tooEarly = true;
+      Astro.response.status = 409;
+    } else {
+      providerError = provider;
+    }
     // No 502: Cloudflare reemplaza los 502/504 del origen por su propia página y el aviso no se ve.
-    Astro.response.status = 503;
+    if (providerError) Astro.response.status = 503;
   } else {
     Astro.response.status = 400;
   }
@@ -59,13 +65,18 @@ const per = pricePer(region, pricing);
 const days = passDays(pricing);
 const isPass = me?.subscription.provider === 'mercadopago_pass';
 const canUpgrade = subscribed && currentPlan === 'basic';
-// Mismas reglas que /api/subscription/create: un pase vigente se puede renovar (suma días) desde la
-// pestaña internacional; cualquier plan se puede subir de Oficial a Maestro.
-const canRenew = (plan: Plan) => subscribed && isPass && currentPlan === plan && region === 'intl';
+// Mismas reglas que /api/subscription/create (lib/pass.ts en la API): un pase vigente se renueva
+// recién en sus últimos días (suma días al vencimiento); de Oficial a Maestro se puede siempre.
+const windowDays = renewWindowDays(pricing);
+const renewDate = isPass ? renewFrom(me?.subscription.currentPeriodEnd ?? null, pricing) : null;
+const renewOpen = renewDate !== null && renewDate.getTime() <= Date.now();
+const renewDateText = renewDate ? formatDate(renewDate.toISOString()) : null;
+const canRenew = (plan: Plan) => subscribed && isPass && currentPlan === plan && region === 'intl' && renewOpen;
 const enabled = (plan: Plan) => !subscribed || canRenew(plan) || (plan === 'pro' && canUpgrade);
 const ctaLabel = (plan: Plan) => {
   const name = plan === 'pro' ? 'Maestro' : 'Oficial';
-  if (canRenew(plan)) return `Sumar ${days} días`;
+  if (canRenew(plan)) return `Renovar ${days} días`;
+  if (subscribed && isPass && currentPlan === plan && renewDateText) return `Renovás desde el ${renewDateText}`;
   if (plan === 'pro' && canUpgrade) return 'Pasar a Maestro';
   if (subscribed && currentPlan === plan) return 'Tu plan actual';
   if (subscribed) return 'Incluido en tu plan';
@@ -102,8 +113,11 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
         {isPass ? (
           <p class="panel__text">
             Tenés el plan {planLabel[currentPlan]} pago{periodEnd && ` hasta el ${periodEnd}`}. No se renueva solo:
-            si comprás otros {days} días antes de que venza, se suman.
-            {canUpgrade && ' Si pasás a Maestro, los 30 días arrancan de nuevo desde el pago.'}
+            {renewOpen
+              ? ` ya podés renovarlo y los ${days} días nuevos arrancan cuando vence este.`
+              : ` lo podés renovar en los últimos ${windowDays} días${renewDateText ? `, desde el ${renewDateText}` : ''}.`}
+            {' '}Si no renovás, volvés al plan gratis.
+            {canUpgrade && ` Si pasás a Maestro, los ${days} días arrancan de nuevo desde el pago.`}
           </p>
         ) : canUpgrade ? (
           <p class="panel__text">
@@ -127,12 +141,18 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
       </p>
     )}
 
-    <nav class="regions" aria-label="Dónde pagás">
+    {tooEarly && (
+      <p class="sub__error" role="alert">
+        Todavía no podés renovar: el pase se renueva en sus últimos {windowDays} días{renewDateText && `, desde el ${renewDateText}`}.
+      </p>
+    )}
+
+    <nav class="regions" aria-label="Moneda">
       <a href={regionHref('ar')} class:list={['regions__opt', { 'regions__opt--on': region === 'ar' }]} aria-current={region === 'ar' ? 'page' : undefined}>
-        Argentina <span class="mono">ARS · MercadoPago</span>
+        {REGION_LABEL.ar.name} <span class="mono">{REGION_LABEL.ar.detail}</span>
       </a>
       <a href={regionHref('intl')} class:list={['regions__opt', { 'regions__opt--on': region === 'intl' }]} aria-current={region === 'intl' ? 'page' : undefined}>
-        Internacional <span class="mono">USD · pago único</span>
+        {REGION_LABEL.intl.name} <span class="mono">{REGION_LABEL.intl.detail}</span>
       </a>
     </nav>
 
@@ -234,8 +254,8 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
         <p>No se te vuelve a cobrar y seguís con acceso hasta el último día del período que pagaste. Después volvés a Aprendiz: 1 herramienta premium por mes.</p>
       </details>
       <details>
-        <summary>¿Cómo pago desde fuera de Argentina?</summary>
-        <p>Elegí «Internacional» arriba. Es un pago único con tarjeta por MercadoPago que te da {days} días del plan, sin suscripción: cuando se termina, comprás otro si querés seguir. Si renovás antes de que venza, se suman los días.</p>
+        <summary>¿Pago en pesos o en dólares?</summary>
+        <p>Elegís vos arriba. En pesos es una suscripción mensual que se cobra sola. En dólares es un pago único con tarjeta por MercadoPago que te da {days} días del plan: no se cobra nada más. Lo podés renovar en los últimos {windowDays} días antes de que venza (los días nuevos arrancan cuando termina el actual); si no renovás, volvés al plan gratis.</p>
       </details>
       <details>
         <summary>¿Los cursos están en Oficial?</summary>
@@ -243,7 +263,7 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
       </details>
       <details>
         <summary>¿Se renueva solo?</summary>
-        <p>En Argentina sí: todos los meses con el mismo medio de pago, y si sube el precio tu suscripción sigue con el monto con el que te suscribiste. El pago internacional no: son {days} días y no se vuelve a cobrar nada.</p>
+        <p>En Argentina sí: todos los meses con el mismo medio de pago, y si sube el precio tu suscripción sigue con el monto con el que te suscribiste. En dólares no: son {days} días y no se vuelve a cobrar nada.</p>
       </details>
     </section>
   </main>

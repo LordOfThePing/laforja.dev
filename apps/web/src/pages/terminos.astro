@@ -62,10 +62,10 @@ const priceText = (plan: Plan) =>
       incluidos, y da <strong>acceso ilimitado</strong> a toda la biblioteca mientras esté vigente.
     </li>
     <li>
-      Todos los pagos se procesan con <strong>MercadoPago</strong>. Desde Argentina, el cobro es
-      en pesos, recurrente y automático todos los meses. Desde fuera de Argentina es un
+      Todos los pagos se procesan con <strong>MercadoPago</strong>. Elegís la moneda. En pesos, el cobro
+      es recurrente y automático todos los meses. En dólares es un
       <strong>pago único</strong> con tarjeta que da {pricing?.passDays ?? 30} días de acceso al plan y
-      no se renueva solo; si comprás otro período antes de que venza, los días se suman. Si
+      no se renueva solo. Se puede renovar recién en los últimos {pricing?.renewWindowDays ?? 5} días antes de que venza (el período nuevo arranca cuando termina el actual); si no se renueva, la cuenta vuelve al plan gratuito. Si
       MercadoPago cobra ese pago en pesos, el monto es el equivalente al dólar oficial del día y tu
       banco hace la conversión. Nosotros no vemos ni guardamos los datos de tu tarjeta: los procesa
       MercadoPago bajo sus propias condiciones.

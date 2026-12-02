@@ -6,6 +6,7 @@ import Footer from '~/components/Footer.astro';
 import { type Me, cancelSubscription, formatDate, getMe } from '~/lib/api';
 import { loginUrl } from '~/lib/redirect';
 import { loadPlanPricing, tierOf } from '~/lib/plans';
+import { renewFrom, renewWindowDays } from '~/lib/pricing';
 import PlanCompare from '~/components/plans/PlanCompare.astro';
 
 const session = await getSession(Astro.request);
@@ -43,6 +44,9 @@ const { subscription, unlocks } = me;
 const isAdmin = me.user.role === 'admin';
 const periodEnd = formatDate(subscription.currentPeriodEnd);
 const isPass = subscription.provider === 'mercadopago_pass';
+const passPrices = isPass ? (await loadPlanPricing(Astro.request, Astro.url)).pricing : null;
+const passRenewDate = isPass ? renewFrom(subscription.currentPeriodEnd, passPrices) : null;
+const passRenewOpen = !subscription.hasAccess || (passRenewDate !== null && passRenewDate.getTime() <= Date.now());
 // Un pase no se renueva: no hay nada que cancelar.
 const canCancel = !isPass && (subscription.status === 'active' || subscription.status === 'paused');
 const planLabel = subscription.plan === 'basic' ? 'Oficial' : subscription.plan === 'pro' ? 'Maestro' : null;
@@ -60,8 +64,8 @@ let statusDetail: string;
 if (subscription.status === 'active' && isPass) {
   const what = subscription.plan === 'basic' ? '3 desbloqueos por mes' : 'Acceso ilimitado';
   statusDetail = subscription.hasAccess
-    ? `${what}. Pago único: acceso hasta el ${periodEnd}, no se renueva solo. Si comprás más días antes, se suman.`
-    : `Tu acceso terminó${periodEnd ? ` el ${periodEnd}` : ''}. Volvés a Aprendiz hasta que compres otro período.`;
+    ? `${what}. Pago único: acceso hasta el ${periodEnd}, no se renueva solo. Lo podés renovar en los últimos ${renewWindowDays(passPrices)} días; si no, volvés al plan gratis.`
+    : `Tu acceso terminó${periodEnd ? ` el ${periodEnd}` : ''}. Estás en el plan gratis hasta que compres otro período.`;
 } else if (subscription.status === 'active') {
   if (subscription.plan === 'basic') {
     statusDetail = periodEnd
@@ -118,10 +122,13 @@ const plans = tier === 'aprendiz' || tier === 'basic' ? await loadPlanPricing(As
           {statusLabel[subscription.status] ?? subscription.status}
         </p>
         <p class="box__text">{statusDetail}</p>
-        {isPass && (
+        {isPass && passRenewOpen && (
           <a href={`/suscripcion?region=intl${subscription.plan ? `&plan=${subscription.plan}` : ''}#planes`} class="btn btn--ghost">
-            {subscription.hasAccess ? 'Sumar más días' : 'Comprar otro período'}
+            {subscription.hasAccess ? 'Renovar' : 'Comprar otro período'}
           </a>
+        )}
+        {isPass && !passRenewOpen && passRenewDate && (
+          <p class="box__text dim">Podés renovar desde el {formatDate(passRenewDate.toISOString())}.</p>
         )}
 
 

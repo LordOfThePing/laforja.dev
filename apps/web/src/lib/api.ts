@@ -38,6 +38,8 @@ export type Prices = {
   prices: Record<Plan, Record<Currency, number>>;
   // USD = pase con pago único que dura esta cantidad de días (no se renueva solo).
   passDays: number;
+  // El pase se puede volver a comprar recién en estos últimos días antes de que venza.
+  renewWindowDays: number;
 };
 
 export type Me = {
@@ -525,7 +527,7 @@ export async function getPrices(): Promise<Prices | null> {
 
 export type SubscribeResult =
   | { ok: true; initPoint: string }
-  | { ok: false; reason: 'already_subscribed' | 'payment_provider_error' | 'invalid_plan' };
+  | { ok: false; reason: 'already_subscribed' | 'payment_provider_error' | 'invalid_plan' | 'renewal_too_early' };
 
 export async function createSubscription(
   user: Session['user'],
@@ -543,7 +545,8 @@ export async function createSubscription(
       err instanceof ApiError &&
       (err.code === 'already_subscribed' ||
         err.code === 'payment_provider_error' ||
-        err.code === 'invalid_plan')
+        err.code === 'invalid_plan' ||
+        err.code === 'renewal_too_early')
     ) {
       return { ok: false, reason: err.code };
     }
