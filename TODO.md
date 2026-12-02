@@ -4,6 +4,7 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
+- Planes solo como pago único: 1 mes (ARS) o 1 año (ARS o USD), sin suscripción mensual — en curso por @claude
 
 ## Pendiente
 
