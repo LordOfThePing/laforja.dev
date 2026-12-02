@@ -5,6 +5,7 @@ Ver `CLAUDE.md` (§2) para el workflow.
 
 ---
 
+- 2026-12-02 — Cobro internacional con pase de 30 días en USD por MP Checkout Pro (reemplaza Lemon Squeezy) y planes en USD — cb6295a, a0648d8, 1237b57
 - 2026-12-01 — Upgrade Oficial → Maestro (el webhook cancela la suscripción reemplazada) — af59874
 - 2026-12-01 — Planes y upsell en hero, catálogo, herramienta, cursos, cuenta y nav + copy de planes al día — 9c3ec66
 - 2026-10-24 — `make env-pull`: bajar el .env del VPS a .env.production — 089ff2b
