@@ -5,6 +5,8 @@ Ver `CLAUDE.md` (§2) para el workflow.
 
 ---
 
+- 2026-12-01 — Upgrade Oficial → Maestro (el webhook cancela la suscripción reemplazada) — af59874
+- 2026-12-01 — Planes y upsell en hero, catálogo, herramienta, cursos, cuenta y nav + copy de planes al día — 9c3ec66
 - 2026-10-24 — `make env-pull`: bajar el .env del VPS a .env.production — 089ff2b
 - 2026-10-24 — Reemplazar Stripe por Lemon Squeezy como provider internacional (USD) — d834e94, 1857dc4, 87a7df3
 - 2026-10-24 — Integrar Stripe como segundo payment provider (USD, convive con MP) + precios configurables ARS/USD desde /admin/precios — 36e45c7, 10540de, eda463b, ec5ffb5

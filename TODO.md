@@ -4,8 +4,6 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
-- Upgrade Oficial → Maestro (hoy da 409 y vuelve al dashboard) — en curso por @claude
-- Planes y upsell en varias secciones (hero, catálogo, herramienta, cursos, dashboard, nav) + copy desactualizado — en curso por @claude
 
 ## Pendiente
 
@@ -15,6 +13,7 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ### Operación / producción
 
+- Probar el upgrade Oficial → Maestro contra MP real (suscribirse a Oficial, pasar a Maestro y verificar que el Oficial quede cancelado en MP) — pendiente (usuario)
 - Pasar Lemon Squeezy a modo live: repetir producto (variants Oficial/Maestro), API key y webhook en live y actualizar las 5 variables `LEMONSQUEEZY_*` → `make env-push` + `make up` — pendiente (usuario) — en test mode ya anda punta a punta en prod (checkout + webhook + activación, 2026-10-24); pasos en `docs/despliegue-vps.md` → Lemon Squeezy
 - Activar la newsletter: cuenta en Resend, verificar `laforja.dev` (SPF/DKIM en Cloudflare), `RESEND_API_KEY` en `.env.production` — pendiente — depende de que `laforja.dev` resuelva; pasos en `docs/despliegue-vps.md` → Newsletter
 
