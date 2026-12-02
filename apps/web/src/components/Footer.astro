@@ -49,8 +49,12 @@ const showNewsletter = newsletter && !Astro.url.pathname.startsWith('/newsletter
           <p>Sí. Ves todas las tarjetas con título, descripción corta y categoría. Para abrir el video y copiar el prompt necesitás iniciar sesión con Google.</p>
         </details>
         <details class="faq">
-          <summary>¿Cómo funciona el free tier?</summary>
-          <p>Desbloqueás hasta 2 herramientas por mes calendario. El contador se resetea el día 1. Si desbloqueás dos veces la misma en el mismo mes, cuenta como una.</p>
+          <summary>¿Cómo funciona el plan gratis?</summary>
+          <p>Con el plan Aprendiz desbloqueás 1 herramienta premium por mes calendario (Oficial: 3; Maestro: todas). El contador se resetea el día 1 y la herramienta queda abierta hasta fin de mes.</p>
+        </details>
+        <details class="faq">
+          <summary>¿Qué diferencia hay entre Oficial y Maestro?</summary>
+          <p>Oficial te da 3 herramientas premium por mes. Maestro abre toda la biblioteca sin cupo, todos los cursos con certificado y los comentarios. Podés pasar de Oficial a Maestro cuando quieras: cancelamos el Oficial solo. <a href="/suscripcion#planes">Ver planes</a></p>
         </details>
         <details class="faq">
           <summary>¿Puedo cancelar la suscripción?</summary>
@@ -62,7 +66,8 @@ const showNewsletter = newsletter && !Astro.url.pathname.startsWith('/newsletter
         <div class="footer__col-title">La Forja</div>
         <a href="/#herramientas">Herramientas</a>
         <a href="/rutas">Rutas</a>
-        <a href="/#suscripcion">Suscripción</a>
+        <a href="/cursos">Cursos</a>
+        <a href="/#suscripcion">Planes</a>
         <a href="/login">Ingresar</a>
       </div>
     </div>
@@ -160,6 +165,7 @@ const showNewsletter = newsletter && !Astro.url.pathname.startsWith('/newsletter
     transition: transform 220ms var(--ease-out);
   }
   .faq[open] summary::after { transform: rotate(45deg); }
+  .faq a { color: var(--ember-300); text-decoration: underline; text-underline-offset: 3px; }
   .faq p {
     margin-top: 10px;
     color: var(--ink-dim);

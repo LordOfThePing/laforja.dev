@@ -8,13 +8,17 @@ import Syllabus from '~/components/cursos/Syllabus.astro';
 import {
   type CourseDetail,
   type Lesson,
+  type Me,
   formatDuration,
   getCourse,
   getLesson,
+  getMe,
   saveLessonProgress,
   watchedPercent,
 } from '~/lib/api';
 import { loginUrl } from '~/lib/redirect';
+import { loadPlanPricing, tierOf } from '~/lib/plans';
+import PlanCompare from '~/components/plans/PlanCompare.astro';
 import { youtubeEmbedUrl } from '~/lib/youtube';
 
 const courseSlug = Astro.params.curso ?? '';
@@ -98,6 +102,17 @@ const all = course.modules.flatMap((m) => m.lessons);
 const position = all.findIndex((l) => l.slug === lesson.slug) + 1;
 const moduleTitle = course.modules.find((m) => m.lessons.some((l) => l.slug === lesson.slug))?.title;
 const duration = formatDuration(lesson.durationSeconds);
+
+let me: Me | null = null;
+if (lesson.isLocked && user) {
+  // Solo para el texto del muro (a un Oficial hay que hablarle de upgrade): si falla, el muro sale genérico.
+  me = await getMe(user).catch((err: unknown) => {
+    console.error('No se pudo cargar /api/me para el muro de la lección', err);
+    return null;
+  });
+}
+const tier = tierOf(me);
+const plans = lesson.isLocked ? await loadPlanPricing(Astro.request, Astro.url) : null;
 ---
 
 <Base
@@ -132,21 +147,28 @@ const duration = formatDuration(lesson.durationSeconds);
             </div>
             {user ? (
               <>
-                <h2 id="gate-title" class="gate__title">Esta lección es parte de la suscripción</h2>
+                <h2 id="gate-title" class="gate__title">Esta lección es parte del plan Maestro</h2>
                 <p class="gate__text">
-                  Con la suscripción tenés todos los cursos y toda la biblioteca de herramientas,
-                  sin cupo.
+                  {tier === 'basic'
+                    ? 'Tu plan Oficial incluye herramientas, pero los cursos son de Maestro. Al pasarte, cancelamos el Oficial solo: no pagás los dos.'
+                    : 'Con Maestro tenés todos los cursos con certificado y toda la biblioteca de herramientas, sin cupo.'}
                 </p>
-                <a href="/suscripcion" class="btn btn--primary">Suscribirme</a>
+                {plans && <PlanCompare pricing={plans} current={tier} only="pro" />}
               </>
             ) : (
               <>
                 <h2 id="gate-title" class="gate__title">Ingresá para seguir el curso</h2>
                 <p class="gate__text">
-                  Las lecciones de este curso se abren con la suscripción. Ingresá con Google
+                  Las lecciones de este curso se abren con el plan Maestro. Ingresá con Google
                   para suscribirte o para ver las que ya tenés.
                 </p>
                 <a href={loginUrl(here)} class="btn btn--primary">Ingresar con Google</a>
+                {plans?.price('pro') && (
+                  <p class="gate__alt">
+                    Maestro: {plans.price('pro')} {plans.currency} / mes, todos los cursos y herramientas.
+                    <a href={plans.subscribeHref('pro')}>Ver el plan</a>
+                  </p>
+                )}
               </>
             )}
           </section>
@@ -345,6 +367,8 @@ const duration = formatDuration(lesson.durationSeconds);
     color: #1a0e00;
     box-shadow: 0 10px 30px -8px var(--ember-glow);
   }
+  .gate__alt { font-size: 14px; color: var(--ink-mute); }
+  .gate__alt a { color: var(--ember-300); text-decoration: underline; text-underline-offset: 3px; }
   .gate__title { font-family: var(--font-display); font-size: 30px; line-height: 1.1; font-weight: 400; }
   .gate__text { color: var(--ink-dim); max-width: 520px; }
 </style>

@@ -27,7 +27,7 @@ const displayName = user?.name?.split(' ')[0] ?? user?.email ?? null;
       <a href="/#herramientas">Herramientas</a>
       <a href="/cursos">Cursos</a>
       <a href="/rutas">Rutas</a>
-      <a href="/#suscripcion">Suscripción</a>
+      <a href="/#suscripcion" class="nav__plans">Planes</a>
       <a href="/#faq">FAQ</a>
     </div>
 
@@ -62,6 +62,7 @@ const displayName = user?.name?.split(' ')[0] ?? user?.email ?? null;
 </nav>
 
 <style>
+
   .nav {
     position: sticky;
     top: 0;
@@ -111,6 +112,8 @@ const displayName = user?.name?.split(' ')[0] ?? user?.email ?? null;
     transition: color 200ms var(--ease-out);
   }
   .nav__links a:hover { color: var(--ink); }
+  .nav__links a.nav__plans { color: var(--ember-300); }
+  .nav__links a.nav__plans:hover { color: var(--ember-50); }
   .nav__links a::after {
     content: '';
     position: absolute;

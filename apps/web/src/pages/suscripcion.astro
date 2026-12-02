@@ -6,6 +6,7 @@ import Footer from '~/components/Footer.astro';
 import { type Me, type Plan, type Provider, createSubscription, formatDate, getMe, getPrices } from '~/lib/api';
 import { PROVIDER_LABEL, REGION_PROVIDER, type Region, formatPrice, regionCurrency, resolveRegion } from '~/lib/pricing';
 import { loginUrl } from '~/lib/redirect';
+import { PLAN_FEATURES, PLAN_TAGLINE } from '~/lib/plans';
 
 const session = await getSession(Astro.request);
 const user = session?.user;
@@ -55,6 +56,19 @@ const provider = REGION_PROVIDER[region];
 const currency = regionCurrency(region);
 const price = (plan: Plan) => (pricing ? formatPrice(pricing.prices[plan][currency], currency) : null);
 const showRegions = pricing?.providers.lemonsqueezy === true;
+const canUpgrade = subscribed && currentPlan === 'basic';
+const wanted = Astro.url.searchParams.get('plan');
+const focus: Plan = wanted === 'basic' && !canUpgrade ? 'basic' : 'pro';
+const regionHref = (r: Region) => `/suscripcion?region=${r}${wanted ? `&plan=${wanted}` : ''}#planes`;
+
+const compareRows: { label: string; aprendiz: string; basic: string; pro: string }[] = [
+  { label: 'Herramientas gratis', aprendiz: '✓', basic: '✓', pro: '✓' },
+  { label: 'Herramientas premium', aprendiz: '1 por mes', basic: '3 por mes', pro: 'Todas, sin cupo' },
+  { label: 'Cursos completos', aprendiz: 'Temario y previews', basic: 'Temario y previews', pro: '✓' },
+  { label: 'Certificados de los cursos', aprendiz: '—', basic: '—', pro: '✓' },
+  { label: 'Comentarios en herramientas', aprendiz: '—', basic: '—', pro: '✓' },
+  { label: 'Herramientas nuevas cada semana', aprendiz: 'Con tu cupo', basic: 'Con tu cupo', pro: '✓' },
+];
 ---
 
 <Base title="Suscripción — La Forja">
@@ -71,10 +85,18 @@ const showRegions = pricing?.providers.lemonsqueezy === true;
     {subscribed && currentPlan && (
       <section class="panel panel--on">
         <div class="eyebrow">Plan {planLabel[currentPlan]}</div>
-        <p class="panel__text">
-          Ya estás suscripto al plan {planLabel[currentPlan]}{periodEnd && `, con acceso hasta el ${periodEnd}`}.
-          Se renueva solo cada mes.
-        </p>
+        {canUpgrade ? (
+          <p class="panel__text">
+            Estás en Oficial. Si pasás a Maestro abrís toda la biblioteca y los cursos. Se cobra el
+            Maestro completo y, apenas se confirma el pago, <strong>cancelamos el Oficial solo</strong>:
+            no pagás los dos.
+          </p>
+        ) : (
+          <p class="panel__text">
+            Ya estás suscripto al plan {planLabel[currentPlan]}{periodEnd && `, con acceso hasta el ${periodEnd}`}.
+            Se renueva solo cada mes.
+          </p>
+        )}
         <a href="/dashboard" class="btn btn--ghost">Ir a mi cuenta</a>
       </section>
     )}
@@ -87,17 +109,17 @@ const showRegions = pricing?.providers.lemonsqueezy === true;
 
     {showRegions && (
       <nav class="regions" aria-label="Dónde pagás">
-        <a href="/suscripcion?region=ar" class:list={['regions__opt', { 'regions__opt--on': region === 'ar' }]} aria-current={region === 'ar' ? 'page' : undefined}>
+        <a href={regionHref('ar')} class:list={['regions__opt', { 'regions__opt--on': region === 'ar' }]} aria-current={region === 'ar' ? 'page' : undefined}>
           Argentina <span class="mono">ARS · MercadoPago</span>
         </a>
-        <a href="/suscripcion?region=intl" class:list={['regions__opt', { 'regions__opt--on': region === 'intl' }]} aria-current={region === 'intl' ? 'page' : undefined}>
+        <a href={regionHref('intl')} class:list={['regions__opt', { 'regions__opt--on': region === 'intl' }]} aria-current={region === 'intl' ? 'page' : undefined}>
           Internacional <span class="mono">USD · tarjeta</span>
         </a>
       </nav>
     )}
 
-    <div class="plans">
-      <article class="plan">
+    <div class="plans" id="planes">
+      <article class:list={['plan', { 'plan--focus': focus === 'basic' }]}>
         <header class="plan__head">
           <div class="plan__name">Oficial</div>
           {price('basic') && (
@@ -106,25 +128,23 @@ const showRegions = pricing?.providers.lemonsqueezy === true;
               <span class="plan__price-per mono">{currency} / mes</span>
             </div>
           )}
-          <p class="plan__tag">Para los que están empezando a laburar con la biblioteca.</p>
+          <p class="plan__tag">{PLAN_TAGLINE.basic}</p>
         </header>
         <ul class="plan__feats">
-          <li><span class="plan__check">✓</span> 3 herramientas por mes</li>
-          <li><span class="plan__check">✓</span> Acceso a todas las herramientas marcadas como <em>free</em></li>
-          <li><span class="plan__check">✓</span> Cancelás cuando quieras, mantenés el acceso hasta fin del período</li>
+          {PLAN_FEATURES.basic.map((f) => <li><span class="plan__check">✓</span> {f}</li>)}
         </ul>
         <form method="post" class="plan__cta">
           <input type="hidden" name="plan" value="basic" />
           <input type="hidden" name="provider" value={provider} />
-          <button type="submit" class="btn btn--ghost" disabled={subscribed && currentPlan === 'basic'}>
-            {subscribed && currentPlan === 'basic' ? 'Tu plan actual' : 'Suscribirme al Oficial'}
+          <button type="submit" class="btn btn--ghost" disabled={subscribed}>
+            {canUpgrade ? 'Tu plan actual' : subscribed ? 'Incluido en tu plan' : 'Suscribirme al Oficial'}
           </button>
         </form>
       </article>
 
-      <article class="plan plan--featured">
+      <article class:list={['plan', 'plan--featured', { 'plan--focus': focus === 'pro' }]}>
         <div class="plan__glow" aria-hidden="true"></div>
-        <div class="plan__ribbon">Recomendado</div>
+        <div class="plan__ribbon">{canUpgrade ? 'Tu próximo paso' : 'Recomendado'}</div>
         <header class="plan__head">
           <div class="plan__name">Maestro</div>
           {price('pro') && (
@@ -133,13 +153,10 @@ const showRegions = pricing?.providers.lemonsqueezy === true;
               <span class="plan__price-per mono">{currency} / mes</span>
             </div>
           )}
-          <p class="plan__tag">Para los que ya la usan todos los días.</p>
+          <p class="plan__tag">{PLAN_TAGLINE.pro}</p>
         </header>
         <ul class="plan__feats">
-          <li><span class="plan__check">✓</span> Acceso ilimitado a toda la biblioteca</li>
-          <li><span class="plan__check">✓</span> Nuevas herramientas cada semana</li>
-          <li><span class="plan__check">✓</span> Cursos y módulos cuando lancen (sin costo extra)</li>
-          <li><span class="plan__check">✓</span> Comentarios y foro de la comunidad</li>
+          {PLAN_FEATURES.pro.map((f) => <li><span class="plan__check">✓</span> {f}</li>)}
         </ul>
         <form method="post" class="plan__cta">
           <input type="hidden" name="plan" value="pro" />
@@ -147,7 +164,7 @@ const showRegions = pricing?.providers.lemonsqueezy === true;
           <button type="submit" class="btn btn--primary" disabled={subscribed && currentPlan === 'pro'}>
             {subscribed && currentPlan === 'pro' ? 'Tu plan actual' : (
               <>
-                Suscribirme al Maestro
+                {canUpgrade ? 'Pasar a Maestro' : 'Suscribirme al Maestro'}
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 5l7 7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </>
             )}
@@ -160,6 +177,56 @@ const showRegions = pricing?.providers.lemonsqueezy === true;
       Pago recurrente con {PROVIDER_LABEL[provider]} a nombre de {payerEmail}.
       {provider === 'lemonsqueezy' && ' Aceptamos tarjetas de cualquier país.'}
     </p>
+
+    <section class="cmp" aria-labelledby="cmp-title">
+      <h2 id="cmp-title" class="cmp__title display">Qué incluye cada plan</h2>
+      <div class="cmp__scroll">
+        <table class="cmp__table">
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr-only">Característica</span></th>
+              <th scope="col">Aprendiz<span class="cmp__price">Gratis</span></th>
+              <th scope="col">Oficial{price('basic') && <span class="cmp__price">{price('basic')} / mes</span>}</th>
+              <th scope="col" class="cmp__pro">Maestro{price('pro') && <span class="cmp__price">{price('pro')} / mes</span>}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {compareRows.map((row) => (
+              <tr>
+                <th scope="row">{row.label}</th>
+                <td>{row.aprendiz}</td>
+                <td>{row.basic}</td>
+                <td class="cmp__pro">{row.pro}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="faq-sub" aria-labelledby="faq-sub-title">
+      <h2 id="faq-sub-title" class="cmp__title display">Preguntas sobre el pago</h2>
+      <details>
+        <summary>¿Puedo pasar de Oficial a Maestro?</summary>
+        <p>Sí, desde esta página o desde tu cuenta. Pagás el Maestro y, cuando se confirma, cancelamos el Oficial automáticamente. No hay prorrateo, pero tampoco pagás los dos.</p>
+      </details>
+      <details>
+        <summary>¿Qué pasa si cancelo?</summary>
+        <p>No se te vuelve a cobrar y seguís con acceso hasta el último día del período que pagaste. Después volvés a Aprendiz: 1 herramienta premium por mes.</p>
+      </details>
+      <details>
+        <summary>¿Cómo pago desde fuera de Argentina?</summary>
+        <p>{showRegions ? 'Elegí «Internacional» arriba: cobramos en dólares con tarjeta a través de Lemon Squeezy, que calcula los impuestos de tu país.' : 'Por ahora el cobro es con MercadoPago, en pesos.'}</p>
+      </details>
+      <details>
+        <summary>¿Los cursos están en Oficial?</summary>
+        <p>No: los cursos completos y los certificados son del plan Maestro. Con Oficial ves el temario y las lecciones de preview, igual que en Aprendiz.</p>
+      </details>
+      <details>
+        <summary>¿Se renueva solo?</summary>
+        <p>Sí, todos los meses con el mismo medio de pago. Si sube el precio, tu suscripción sigue con el monto con el que te suscribiste.</p>
+      </details>
+    </section>
   </main>
   <Footer />
 </Base>
@@ -308,6 +375,27 @@ const showRegions = pricing?.providers.lemonsqueezy === true;
     line-height: 1;
     padding-top: 3px;
   }
+
+  .plan--focus { outline: 1px solid rgba(255,176,103,0.45); outline-offset: 4px; }
+  .plans { scroll-margin-top: 96px; }
+
+  .cmp, .faq-sub { margin-top: clamp(56px, 8vw, 88px); }
+  .cmp__title { font-size: clamp(28px, 4vw, 40px); text-align: center; margin-bottom: 24px; }
+  .cmp__scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .cmp__table { inline-size: 100%; min-inline-size: 560px; border-collapse: collapse; font-size: 14px; }
+  .cmp__table th, .cmp__table td { padding: 14px 16px; text-align: center; border-bottom: 1px solid var(--line); }
+  .cmp__table tbody tr:last-child > * { border-bottom: 0; }
+  .cmp__table thead th { font-family: var(--font-display); font-size: 20px; font-weight: 400; color: var(--ink); }
+  .cmp__table tbody th { text-align: left; font-weight: 500; color: var(--ink-dim); }
+  .cmp__table td { color: var(--ink-dim); }
+  .cmp__table .cmp__pro { background: rgba(255,122,0,0.06); color: var(--ink); }
+  .cmp__table thead .cmp__pro { color: var(--ember-300); }
+  .cmp__price { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-mute); }
+
+  .faq-sub { max-width: 720px; margin-inline: auto; }
+  .faq-sub details { border-bottom: 1px solid var(--line); padding: 16px 0; }
+  .faq-sub summary { cursor: pointer; color: var(--ink); font-weight: 500; }
+  .faq-sub p { margin-top: 10px; color: var(--ink-dim); }
 
   .plan__cta { margin: 0; }
   .plan__cta .btn { width: 100%; justify-content: center; }

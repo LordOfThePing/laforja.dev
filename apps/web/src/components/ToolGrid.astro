@@ -1,7 +1,9 @@
 ---
 import { getSession } from 'auth-astro/server';
 import { type ToolPreview, listTools } from '~/lib/api';
+import { loadPlanPricing } from '~/lib/plans';
 import ToolCard from './ToolCard.astro';
+import UpsellBanner from './plans/UpsellBanner.astro';
 
 const session = await getSession(Astro.request);
 let tools: ToolPreview[] = [];
@@ -12,6 +14,9 @@ try {
   console.error('No se pudo cargar el catálogo desde la API', err);
   failed = true;
 }
+
+const locked = tools.filter((t) => t.isLocked).length;
+const plans = locked > 0 ? await loadPlanPricing(Astro.request, Astro.url) : null;
 
 const categories = ['Todas', ...Array.from(new Set(tools.map((t) => t.category.name)))];
 const tiers: { value: 'all' | 'free' | 'premium'; label: string }[] = [
@@ -29,7 +34,7 @@ const tiers: { value: 'all' | 'free' | 'premium'; label: string }[] = [
         <h2 class="grid-section__title display">Todo el catálogo, a la vista.</h2>
         <p class="grid-section__desc">
           Podés ver todo sin registrarte. Para abrir video y prompt de cada herramienta,
-          entrás con Google. Dos gratis por mes. El resto con suscripción.
+          entrás con Google: una premium gratis por mes. Con Maestro, todas.
         </p>
       </div>
 
@@ -76,6 +81,18 @@ const tiers: { value: 'all' | 'free' | 'premium'; label: string }[] = [
         ))}
       </div>
     )}
+
+    {plans && (
+      <div class="grid-section__upsell reveal">
+        <UpsellBanner
+          pricing={plans}
+          eyebrow={`${locked} ${locked === 1 ? 'herramienta bloqueada' : 'herramientas bloqueadas'}`}
+          title="Abrí toda la biblioteca de una."
+          text="Con Maestro no contás desbloqueos: cada video y cada prompt queda abierto, más los cursos completos y las herramientas nuevas que salen cada semana."
+          cta="Abrir todo con Maestro"
+        />
+      </div>
+    )}
   </div>
 </section>
 
@@ -109,6 +126,7 @@ const tiers: { value: 'all' | 'free' | 'premium'; label: string }[] = [
     flex-wrap: wrap;
     gap: 8px;
   }
+  .grid-section__upsell { margin-top: 32px; }
   .grid-section__error {
     padding: 28px;
     border: 1px dashed var(--line-strong);

@@ -1,0 +1,90 @@
+---
+// Franja de venta de Maestro para meter entre secciones (catálogo, cursos, rutas, después de un prompt).
+import type { PlanPricing } from '~/lib/plans';
+
+type Props = {
+  pricing: PlanPricing;
+  eyebrow?: string;
+  title: string;
+  text: string;
+  cta?: string;
+  compact?: boolean;
+};
+
+const { pricing, eyebrow = 'Plan Maestro', title, text, cta = 'Ver el plan Maestro', compact = false } = Astro.props;
+const price = pricing.price('pro');
+---
+
+<aside class:list={['upsell', { 'upsell--compact': compact }]} aria-label={eyebrow}>
+  <div class="upsell__glow" aria-hidden="true"></div>
+  <div class="upsell__body">
+    <div class="eyebrow">{eyebrow}</div>
+    <p class="upsell__title">{title}</p>
+    <p class="upsell__text">{text}</p>
+  </div>
+  <div class="upsell__side">
+    {price && (
+      <p class="upsell__price">
+        {price}
+        <span class="mono">{pricing.currency} / mes</span>
+      </p>
+    )}
+    <a href={pricing.subscribeHref('pro')} class="btn btn--primary">
+      {cta}
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </a>
+    <p class="upsell__fine mono">Cancelás cuando quieras</p>
+  </div>
+</aside>
+
+<style>
+  .upsell {
+    position: relative;
+    display: grid;
+    gap: 20px;
+    align-items: center;
+    padding: clamp(22px, 3.5vw, 36px);
+    border: 1px solid rgba(255, 176, 103, 0.28);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(120deg, rgba(255, 122, 0, 0.1), rgba(255, 122, 0, 0.02) 55%, var(--bg-elev));
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .upsell__glow {
+    position: absolute;
+    inset: -60% auto auto -10%;
+    inline-size: 60%;
+    aspect-ratio: 1;
+    background: radial-gradient(circle, var(--ember-glow), transparent 60%);
+    filter: blur(60px);
+    z-index: -1;
+    pointer-events: none;
+  }
+  .upsell__title {
+    margin-top: 8px;
+    font-family: var(--font-display);
+    font-size: clamp(24px, 3.2vw, 34px);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }
+  .upsell__text { margin-top: 8px; color: var(--ink-dim); max-inline-size: 56ch; }
+  .upsell__side { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+  .upsell__price {
+    font-family: var(--font-display);
+    font-size: 34px;
+    line-height: 1;
+    color: var(--ink);
+  }
+  .upsell__price .mono { margin-left: 6px; font-size: 11px; color: var(--ink-mute); }
+  .upsell__fine { font-size: 11px; color: var(--ink-mute); }
+
+  .upsell--compact { padding: 20px 22px; }
+  .upsell--compact .upsell__title { font-size: 22px; }
+  .upsell--compact .upsell__price { font-size: 26px; }
+
+  @media (min-width: 780px) {
+    .upsell { grid-template-columns: 1fr auto; gap: 32px; }
+    .upsell__side { align-items: flex-end; text-align: right; }
+  }
+</style>

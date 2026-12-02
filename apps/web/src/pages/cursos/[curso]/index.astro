@@ -58,7 +58,7 @@ const done = course.progress && course.progress.total > 0 && course.progress.com
     <header class="course__head">
       <div class="course__meta">
         <span class:list={['pill', course.tier === 'premium' ? 'pill--ember' : 'pill--spark']}>
-          {course.tier === 'premium' ? 'Con suscripción' : 'Gratis'}
+          {course.tier === 'premium' ? 'Plan Maestro' : 'Gratis'}
         </span>
         <span class="mono course__stat">{course.modules.length} módulos · {lessonCount} · {formatLongDuration(course.durationSeconds)}</span>
       </div>
@@ -96,7 +96,7 @@ const done = course.progress && course.progress.total > 0 && course.progress.com
           <a href={loginUrl(Astro.url.pathname)} class:list={['btn', allLocked ? 'btn--primary' : 'btn--ghost']}>Ingresar</a>
         )}
         {hasLocked && user && (
-          <a href="/suscripcion" class:list={['btn', allLocked ? 'btn--primary' : 'btn--ghost']}>Suscribirme para ver todo</a>
+          <a href="/suscripcion?plan=pro#planes" class:list={['btn', allLocked ? 'btn--primary' : 'btn--ghost']}>Ver todo con Maestro</a>
         )}
       </div>
     </header>

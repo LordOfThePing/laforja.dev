@@ -13,7 +13,7 @@ const lessons = course.lessonCount === 1 ? '1 lección' : `${course.lessonCount}
 <article class="ccard">
   <header class="ccard__head">
     <span class:list={['pill', premium ? 'pill--ember' : 'pill--spark']}>
-      {premium ? 'Con suscripción' : 'Gratis'}
+      {premium ? 'Plan Maestro' : 'Gratis'}
     </span>
     <span class="ccard__meta mono">{lessons} · {formatLongDuration(course.durationSeconds)}</span>
   </header>

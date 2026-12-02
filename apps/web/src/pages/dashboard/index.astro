@@ -5,6 +5,8 @@ import Nav from '~/components/Nav.astro';
 import Footer from '~/components/Footer.astro';
 import { type Me, cancelSubscription, formatDate, getMe } from '~/lib/api';
 import { loginUrl } from '~/lib/redirect';
+import { loadPlanPricing, tierOf } from '~/lib/plans';
+import PlanCompare from '~/components/plans/PlanCompare.astro';
 
 const session = await getSession(Astro.request);
 const user = session?.user;
@@ -70,8 +72,10 @@ if (subscription.status === 'active') {
     ? `No se va a renovar. Mantenés el acceso hasta el ${periodEnd}.`
     : 'No se va a renovar.';
 } else {
-  statusDetail = 'Tenés 1 desbloqueo gratis por mes. Con la suscripción, más herramientas o acceso total.';
+  statusDetail = 'Plan Aprendiz: 1 desbloqueo gratis por mes. Con Oficial abrís 3; con Maestro, todo.';
 }
+const tier = tierOf(me);
+const plans = tier === 'aprendiz' || tier === 'basic' ? await loadPlanPricing(Astro.request, Astro.url) : null;
 ---
 
 <Base title="Mi cuenta — La Forja">
@@ -103,12 +107,6 @@ if (subscription.status === 'active') {
         </p>
         <p class="box__text">{statusDetail}</p>
 
-        {!subscription.hasAccess && (
-          <a href="/suscripcion" class="btn btn--primary">Ver planes</a>
-        )}
-        {subscription.hasAccess && subscription.plan === 'basic' && (
-          <a href="/suscripcion" class="btn btn--ghost">Pasar a Maestro (ilimitado)</a>
-        )}
 
         {canCancel && (
           <details class="cancel">
@@ -152,6 +150,20 @@ if (subscription.status === 'active') {
           </ul>
         )}
       </section>
+
+      {plans && (
+        <section class="box box--plans" aria-labelledby="plans-title">
+          <h2 id="plans-title" class="box__label mono">{tier === 'basic' ? 'Tu próximo paso' : 'Subí de plan'}</h2>
+          <p class="box__text">
+            {tier === 'basic'
+              ? 'Pasá a Maestro: toda la biblioteca sin cupo y todos los cursos con certificado. Cuando se confirma el pago cancelamos el Oficial solo, así no pagás los dos.'
+              : unlocks.remaining === 0
+                ? 'Ya usaste tu desbloqueo del mes. Con un plan no tenés que esperar al día 1.'
+                : 'Probaste con tu desbloqueo gratis. Con un plan abrís más herramientas cada mes, o todas.'}
+          </p>
+          <PlanCompare pricing={plans} current={tier} />
+        </section>
+      )}
 
       {isAdmin && (
         <section class="box box--admin" aria-labelledby="admin-title">
@@ -197,7 +209,8 @@ if (subscription.status === 'active') {
     border-radius: var(--radius-lg);
     background: linear-gradient(180deg, var(--bg-elev), var(--bg-elev-2));
   }
-  .box--admin { grid-column: 1 / -1; }
+  .box--admin, .box--plans { grid-column: 1 / -1; }
+  .box--plans { border-color: rgba(255,176,103,0.25); }
   .box__label {
     color: var(--ink-mute);
     text-transform: uppercase;

@@ -18,6 +18,9 @@ import {
   unlockTool,
 } from '~/lib/api';
 import { loginUrl } from '~/lib/redirect';
+import { loadPlanPricing, tierOf } from '~/lib/plans';
+import PlanCompare from '~/components/plans/PlanCompare.astro';
+import UpsellBanner from '~/components/plans/UpsellBanner.astro';
 import { youtubeEmbedUrl } from '~/lib/youtube';
 
 const slug = Astro.params.slug ?? '';
@@ -94,6 +97,10 @@ const remaining = me?.unlocks.remaining ?? 0;
 const quotaText = remaining === 1 ? 'Te queda' : 'Te quedan';
 const outOfQuota = notice === 'quota_exceeded' || (me !== null && remaining === 0);
 const gate: 'login' | 'quota' | 'unlock' = !user ? 'login' : outOfQuota ? 'quota' : 'unlock';
+const tier = tierOf(me);
+// Después de abrir una premium con cupo, el momento de mostrar que con Maestro no hay cupo.
+const upsellAfter = tool !== null && !tool.isLocked && tool.tier === 'premium' && tier !== null && tier !== 'pro';
+const plans = (tool?.isLocked || upsellAfter) ? await loadPlanPricing(Astro.request, Astro.url) : null;
 
 const commentDate = new Intl.DateTimeFormat('es-AR', {
   day: 'numeric',
@@ -153,6 +160,11 @@ const commentErrors: Record<CommentNotice, string> = {
                   Con tu cuenta de Google desbloqueás una herramienta premium gratis por mes.
                 </p>
                 <a href={loginUrl(Astro.url.pathname)} class="btn btn--primary">Ingresar con Google</a>
+                {plans?.price('pro') && (
+                  <p class="gate__alt">
+                    ¿Querés todo abierto? <a href={plans.subscribeHref('pro')}>Maestro, {plans.price('pro')} {plans.currency} / mes</a>
+                  </p>
+                )}
               </>
             )}
             {gate === 'quota' && (
@@ -161,10 +173,11 @@ const commentErrors: Record<CommentNotice, string> = {
                   {`Ya usaste tus ${me?.unlocks.limit ?? 1} desbloqueos de este mes`}
                 </h2>
                 <p class="gate__text">
-                  El cupo se renueva el día 1. Si no querés esperar, con la suscripción
-                  abrís más herramientas o accedés a toda la biblioteca.
+                  {tier === 'basic'
+                    ? 'El cupo se renueva el día 1. Con Maestro no hay cupo: abrís esta y todas las demás ahora.'
+                    : 'El cupo se renueva el día 1. Si no querés esperar, elegí un plan y abrila ahora.'}
                 </p>
-                <a href="/suscripcion" class="btn btn--primary">Ver planes</a>
+                {plans && <PlanCompare pricing={plans} current={tier} />}
               </>
             )}
             {gate === 'unlock' && (
@@ -183,6 +196,11 @@ const commentErrors: Record<CommentNotice, string> = {
                 <form method="post">
                   <button type="submit" class="btn btn--primary">Desbloquear herramienta</button>
                 </form>
+                {plans?.price('pro') && (
+                  <p class="gate__alt">
+                    O abrí toda la biblioteca sin contar: <a href={plans.subscribeHref('pro')}>Maestro, {plans.price('pro')} {plans.currency} / mes</a>
+                  </p>
+                )}
               </>
             )}
           </section>
@@ -229,6 +247,20 @@ const commentErrors: Record<CommentNotice, string> = {
                   Ver todo el prompt
                 </button>
               </section>
+            )}
+
+            {upsellAfter && plans && (
+              <div class="tool__upsell">
+                <UpsellBanner
+                  pricing={plans}
+                  compact
+                  eyebrow={me && me.unlocks.remaining > 0
+                    ? `Te ${me.unlocks.remaining === 1 ? 'queda' : 'quedan'} ${me.unlocks.remaining} de ${me.unlocks.limit} este mes`
+                    : 'Usaste todo tu cupo del mes'}
+                  title="¿Te sirvió? Hay muchas más como esta."
+                  text="Con Maestro abrís toda la biblioteca sin contar desbloqueos, más los cursos completos y los comentarios de otros Maestros."
+                />
+              </div>
             )}
 
             {comments && (
@@ -454,6 +486,9 @@ const commentErrors: Record<CommentNotice, string> = {
   .gate__text { color: var(--ink-dim); max-width: 520px; }
   .gate__text strong { color: var(--ember-300); }
   .gate__error { color: var(--ember-300); font-size: 14px; }
+  .gate__alt { font-size: 14px; color: var(--ink-mute); }
+  .gate__alt a { color: var(--ember-300); text-decoration: underline; text-underline-offset: 3px; }
+  .tool__upsell { margin-top: 48px; }
 
   .tool__empty { display: flex; flex-direction: column; gap: 16px; }
 

@@ -1,5 +1,9 @@
 ---
-// Hero: display serif, gradient text, CTA doble, contador vivo
+import { loadPlanPricing } from '~/lib/plans';
+
+const plans = await loadPlanPricing(Astro.request, Astro.url);
+const basic = plans.price('basic');
+const pro = plans.price('pro');
 ---
 
 <section class="hero">
@@ -26,23 +30,26 @@
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 5l7 7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </a>
       <a href="/#suscripcion" class="btn btn--ghost">
-        Cómo funciona la suscripción
+        Ver planes{basic && ` · desde ${basic}`}
       </a>
     </div>
 
     <div class="hero__stats reveal" role="list">
-      <div class="hero__stat" role="listitem">
-        <div class="hero__stat-num">2</div>
-        <div class="hero__stat-lbl">gratis por mes</div>
-      </div>
-      <div class="hero__stat" role="listitem">
-        <div class="hero__stat-num">$4k</div>
-        <div class="hero__stat-lbl">ARS &middot; suscripción mensual</div>
-      </div>
-      <div class="hero__stat" role="listitem">
-        <div class="hero__stat-num">∞</div>
-        <div class="hero__stat-lbl">acceso al catálogo completo</div>
-      </div>
+      <a href="/login" class="hero__stat" role="listitem">
+        <div class="hero__stat-tier mono">Aprendiz</div>
+        <div class="hero__stat-num">Gratis</div>
+        <div class="hero__stat-lbl">1 herramienta premium por mes</div>
+      </a>
+      <a href={plans.subscribeHref('basic')} class="hero__stat" role="listitem">
+        <div class="hero__stat-tier mono">Oficial</div>
+        <div class="hero__stat-num">{basic ?? '3 / mes'}</div>
+        <div class="hero__stat-lbl">{basic ? `${plans.currency} / mes · 3 herramientas` : '3 herramientas premium'}</div>
+      </a>
+      <a href={plans.subscribeHref('pro')} class="hero__stat hero__stat--pro" role="listitem">
+        <div class="hero__stat-tier mono">Maestro</div>
+        <div class="hero__stat-num">{pro ?? '∞'}</div>
+        <div class="hero__stat-lbl">{pro ? `${plans.currency} / mes · todo + cursos` : 'toda la biblioteca + cursos'}</div>
+      </a>
     </div>
   </div>
 
@@ -118,12 +125,33 @@
 
   .hero__stats {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    gap: 24px;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 32px;
     margin-top: 40px;
     padding-top: 32px;
     border-top: 1px solid var(--line);
-    max-width: 640px;
+    max-width: 720px;
+  }
+  .hero__stat {
+    display: block;
+    padding: 14px 16px;
+    margin: -14px -16px;
+    border-radius: var(--radius);
+    transition: background 220ms var(--ease-out);
+  }
+  .hero__stat:hover { background: rgba(255, 255, 255, 0.03); }
+  .hero__stat--pro .hero__stat-num {
+    background: linear-gradient(180deg, var(--ember-300), var(--ember-500));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .hero__stat-tier {
+    margin-bottom: 8px;
+    font-size: 10.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ember-300);
   }
   .hero__stat-num {
     font-family: var(--font-display);

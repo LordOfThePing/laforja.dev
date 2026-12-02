@@ -4,7 +4,9 @@ import Base from '~/layouts/Base.astro';
 import Nav from '~/components/Nav.astro';
 import Footer from '~/components/Footer.astro';
 import CourseCard from '~/components/cursos/CourseCard.astro';
-import { type CoursePreview, listCourses } from '~/lib/api';
+import { type CoursePreview, getMe, listCourses } from '~/lib/api';
+import { loadPlanPricing, tierOf } from '~/lib/plans';
+import UpsellBanner from '~/components/plans/UpsellBanner.astro';
 
 const session = await getSession(Astro.request);
 
@@ -16,11 +18,14 @@ try {
   courses = null;
   Astro.response.status = 503;
 }
+const me = session?.user ? await getMe(session.user).catch(() => null) : null;
+const showUpsell = courses?.some((c) => c.tier === 'premium') && tierOf(me) !== 'pro';
+const locked = showUpsell ? await loadPlanPricing(Astro.request, Astro.url) : null;
 ---
 
 <Base
   title="Cursos — La Forja"
-  description="Cursos cortos y prácticos para trabajar con agentes de IA en serio. El temario está abierto; las lecciones, con la suscripción."
+  description="Cursos cortos y prácticos para trabajar con agentes de IA en serio. El temario está abierto; las lecciones, con el plan Maestro."
 >
   <Nav />
   <main class="courses container">
@@ -29,7 +34,7 @@ try {
       <h1 class="courses__title display">Aprendé de punta a punta, no de a un prompt.</h1>
       <p class="courses__lede">
         Recorridos ordenados, con video y práctica en cada lección. Mirá el temario completo
-        antes de arrancar; con la suscripción tenés todos los cursos abiertos.
+        antes de arrancar; con el plan Maestro tenés todos los cursos abiertos.
       </p>
     </header>
 
@@ -40,6 +45,17 @@ try {
     ) : (
       <div class="courses__grid">
         {courses.map((course) => <CourseCard course={course} />)}
+      </div>
+    )}
+
+    {locked && (
+      <div class="courses__upsell">
+        <UpsellBanner
+          pricing={locked}
+          title="Todos los cursos, con certificado."
+          text="Maestro incluye cada curso completo, el certificado al terminarlo y toda la biblioteca de herramientas sin cupo. Los cursos nuevos entran sin costo extra."
+          cta="Empezar con Maestro"
+        />
       </div>
     )}
   </main>
@@ -53,4 +69,5 @@ try {
   .courses__lede { color: var(--ink-dim); font-size: 18px; }
   .courses__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 20px; }
   .courses__empty { color: var(--ink-dim); }
+  .courses__upsell { margin-top: 48px; }
 </style>
