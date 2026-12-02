@@ -5,12 +5,13 @@ import type { Db } from './db/client.ts';
 import { users } from './db/schema.ts';
 import { buildManifest, signManifest } from './lib/mp-signature.ts';
 import type { Payment, PaymentStatus } from './lib/mercadopago.ts';
-import { PASS_DAYS, RENEW_WINDOW_DAYS, parsePassReference, passReference, resetPassCurrencyCache } from './lib/pass.ts';
+import { PERIOD_DAYS, RENEW_WINDOW_DAYS, parsePassReference, passReference, resetPassCurrencyCache } from './lib/pass.ts';
 import { reconcileSubscriptions } from './reconcile.ts';
 import type { FakeMercadoPago } from './test/fake-mp.ts';
 import { TEST_MP_WEBHOOK_SECRET, TEST_USD_RATE, createTestApp, makeToken } from './test/setup.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const PASS_DAYS = PERIOD_DAYS.month;
 
 let app: ReturnType<typeof createApp>;
 let db: Db;
@@ -48,14 +49,19 @@ async function getUser(id: string) {
 }
 
 let paymentSeq = 5_000_000;
-function pay(userId: string, plan: 'basic' | 'pro', status: PaymentStatus = 'approved'): Payment {
+function pay(
+  userId: string,
+  plan: 'basic' | 'pro',
+  status: PaymentStatus = 'approved',
+  period: 'month' | 'year' = 'month',
+): Payment {
   paymentSeq += 1;
   const payment: Payment = {
     id: paymentSeq,
     status,
-    external_reference: passReference(userId, plan),
-    transaction_amount: plan === 'pro' ? 20 : 7,
-    currency_id: 'USD',
+    external_reference: passReference(userId, plan, period),
+    transaction_amount: plan === 'pro' ? 19999 : 6999,
+    currency_id: 'ARS',
   };
   mp.payments.set(String(paymentSeq), payment);
   return payment;
@@ -81,49 +87,81 @@ function daysFromNow(date: Date | null) {
 describe('passReference', () => {
   test('ida y vuelta, y rechaza las referencias de preapprovals', () => {
     const id = '0b6f9a2e-3c1d-4e5f-8a9b-0c1d2e3f4a5b';
-    expect(parsePassReference(passReference(id, 'pro'))).toEqual({ userId: id, plan: 'pro' });
+    expect(parsePassReference(passReference(id, 'pro', 'year'))).toEqual({ userId: id, plan: 'pro', period: 'year' });
+    // Los primeros pases no tenían período: eran de 1 mes.
+    expect(parsePassReference(`pass:basic:${id}`)).toEqual({ userId: id, plan: 'basic', period: 'month' });
     expect(parsePassReference(id)).toBeNull();
+    expect(parsePassReference(`pass:pro:week:${id}`)).toBeNull();
     expect(parsePassReference('pass:gold:' + id)).toBeNull();
     expect(parsePassReference('pass:pro:no-uuid')).toBeNull();
   });
 });
 
-describe('POST /api/subscription/create con provider mercadopago_pass', () => {
-  test('crea un checkout de pago único en USD con el precio del plan', async () => {
+describe('POST /api/subscription/create', () => {
+  test('sin período ni moneda: 1 mes en pesos, con el precio del plan', async () => {
     const { token, id } = await newUser();
-    const res = await post('/api/subscription/create', token, { plan: 'pro', provider: 'mercadopago_pass' });
+    const res = await post('/api/subscription/create', token, { plan: 'pro' });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
-      provider: 'mercadopago_pass',
       plan: 'pro',
-      charge: { currency: 'USD', amount: 20 },
+      period: 'month',
+      charge: { currency: 'ARS', amount: 19999 },
       initPoint: expect.stringContaining('https://mp.test/checkout/'),
     });
     expect(mp.preferences.at(-1)).toMatchObject({
-      currency: 'USD',
-      amount: 20,
-      externalReference: passReference(id, 'pro'),
+      title: 'La Forja — Plan Maestro (1 mes)',
+      currency: 'ARS',
+      amount: 19999,
+      externalReference: passReference(id, 'pro', 'month'),
       backUrl: 'http://localhost:3000/dashboard/gracias?pase=1',
     });
+  });
+
+  test('1 año en pesos: 10 meses (2 gratis)', async () => {
+    const { token } = await newUser();
+    const res = await post('/api/subscription/create', token, { plan: 'basic', period: 'year', currency: 'ARS' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ period: 'year', charge: { currency: 'ARS', amount: 69990 } });
+    expect(mp.preferences.at(-1)).toMatchObject({ title: 'La Forja — Plan Oficial (1 año)' });
+  });
+
+  test('1 año en dólares', async () => {
+    const { token, id } = await newUser();
+    const res = await post('/api/subscription/create', token, { plan: 'pro', period: 'year', currency: 'USD' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ charge: { currency: 'USD', amount: 200 } });
+    expect(mp.preferences.at(-1)).toMatchObject({ currency: 'USD', externalReference: passReference(id, 'pro', 'year') });
   });
 
   test('si MP rechaza USD, cobra el equivalente en ARS al dólar oficial y no reintenta USD', async () => {
     mp.rejectUsd = true;
     const { token } = await newUser();
-    const res = await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago_pass' });
+    const res = await post('/api/subscription/create', token, { plan: 'basic', period: 'year', currency: 'USD' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ charge: { currency: 'ARS', amount: 7 * TEST_USD_RATE } });
+    expect(await res.json()).toMatchObject({ charge: { currency: 'ARS', amount: 70 * TEST_USD_RATE } });
 
     const before = mp.preferences.length;
-    await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago_pass' });
+    await post('/api/subscription/create', token, { plan: 'basic', period: 'year', currency: 'USD' });
     expect(mp.preferences.length).toBe(before + 1);
     expect(mp.preferences.at(-1)).toMatchObject({ currency: 'ARS' });
   });
 
-  test('provider desconocido: 400', async () => {
+  test.each([
+    [{ plan: 'pro', period: 'month', currency: 'USD' }],
+    [{ plan: 'pro', period: 'week', currency: 'ARS' }],
+    [{ plan: 'pro', period: 'year', currency: 'EUR' }],
+  ])('oferta que no se vende %j: 400 (el mes solo es en pesos)', async (body) => {
     const { token } = await newUser();
-    const res = await post('/api/subscription/create', token, { plan: 'pro', provider: 'lemonsqueezy' });
+    const res = await post('/api/subscription/create', token, body);
     expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_offer' });
+  });
+
+  test('ya no se crean suscripciones: nunca llama a /preapproval', async () => {
+    const { token } = await newUser();
+    const before = mp.preapprovals.size;
+    await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago' });
+    expect(mp.preapprovals.size).toBe(before);
   });
 });
 
@@ -165,7 +203,7 @@ describe('webhook payment', () => {
     const { token, id } = await newUser();
     await webhook(String(pay(id, 'basic').id));
 
-    const res = await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago_pass' });
+    const res = await post('/api/subscription/create', token, { plan: 'basic' });
     expect(res.status).toBe(409);
     const body = (await res.json()) as { error: string; renewFrom: string };
     expect(body.error).toBe('renewal_too_early');
@@ -193,7 +231,7 @@ describe('webhook payment', () => {
       .set({ currentPeriodEnd: new Date(Date.now() + 3 * DAY_MS) })
       .where(eq(users.id, id));
 
-    expect((await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago_pass' })).status).toBe(200);
+    expect((await post('/api/subscription/create', token, { plan: 'basic' })).status).toBe(200);
     await webhook(String(pay(id, 'basic').id));
     expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(3 + PASS_DAYS);
 
@@ -215,7 +253,7 @@ describe('webhook payment', () => {
     };
     expect(me.subscription.hasAccess).toBe(false);
 
-    expect((await post('/api/subscription/create', token, { plan: 'pro', provider: 'mercadopago_pass' })).status).toBe(200);
+    expect((await post('/api/subscription/create', token, { plan: 'pro' })).status).toBe(200);
     await webhook(String(pay(id, 'pro').id));
     expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(PASS_DAYS);
   });
@@ -223,7 +261,7 @@ describe('webhook payment', () => {
   test('pasar de Oficial a Maestro con el pase vigente: se puede y arranca de cero', async () => {
     const { token, id } = await newUser();
     await webhook(String(pay(id, 'basic').id));
-    expect((await post('/api/subscription/create', token, { plan: 'pro', provider: 'mercadopago_pass' })).status).toBe(200);
+    expect((await post('/api/subscription/create', token, { plan: 'pro' })).status).toBe(200);
     await webhook(String(pay(id, 'pro').id));
     const user = await getUser(id);
     expect(user.subscriptionPlan).toBe('pro');
@@ -233,13 +271,23 @@ describe('webhook payment', () => {
   test('con un pase Maestro vigente: no se puede comprar Oficial, y un pago tardío de Oficial se reembolsa', async () => {
     const { token, id } = await newUser();
     await webhook(String(pay(id, 'pro').id));
-    const res = await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago_pass' });
+    const res = await post('/api/subscription/create', token, { plan: 'basic' });
     expect(res.status).toBe(409);
 
     const late = pay(id, 'basic');
     await webhook(String(late.id));
     expect(mp.refunded).toContain(String(late.id));
     expect((await getUser(id)).subscriptionPlan).toBe('pro');
+  });
+
+  test('pago de 1 año: 365 días, y se renueva recién en sus últimos días', async () => {
+    const { token, id } = await newUser();
+    await webhook(String(pay(id, 'pro', 'approved', 'year').id));
+    expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(PERIOD_DAYS.year);
+
+    const res = await post('/api/subscription/create', token, { plan: 'pro', period: 'year', currency: 'USD' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'renewal_too_early' });
   });
 
   test('reembolso del pase vigente: corta el acceso', async () => {

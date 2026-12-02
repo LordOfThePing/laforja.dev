@@ -25,14 +25,6 @@ export type PreapprovalSearch = {
   paging: { offset: number; limit: number; total: number };
 };
 
-export type CreatePreapprovalInput = {
-  reason: string;
-  amount: number;
-  payerEmail: string;
-  externalReference: string;
-  backUrl: string;
-};
-
 // Pago único de Checkout Pro (el pase internacional, ver lib/pass.ts).
 export type PaymentStatus =
   | 'pending'
@@ -68,7 +60,6 @@ export interface MercadoPago {
   createPreference(input: CreatePreferenceInput): Promise<Preference>;
   getPayment(id: string): Promise<Payment>;
   refundPayment(id: string): Promise<void>;
-  createPreapproval(input: CreatePreapprovalInput): Promise<Preapproval & { init_point: string }>;
   getPreapproval(id: string): Promise<Preapproval>;
   cancelPreapproval(id: string): Promise<Preapproval>;
   getAuthorizedPayment(id: string): Promise<AuthorizedPayment>;
@@ -100,21 +91,6 @@ export function createMercadoPago(accessToken: string): MercadoPago {
   }
 
   return {
-    createPreapproval: (input) =>
-      call('POST', '/preapproval', {
-        reason: input.reason,
-        auto_recurring: {
-          frequency: 1,
-          frequency_type: 'months',
-          transaction_amount: input.amount,
-          currency_id: 'ARS',
-        },
-        back_url: input.backUrl,
-        payer_email: input.payerEmail,
-        external_reference: input.externalReference,
-        // Sin card_token_id, MP deja la suscripción pendiente y devuelve init_point para pagar.
-        status: 'pending',
-      }),
     createPreference: (input) =>
       call('POST', '/checkout/preferences', {
         items: [{ title: input.title, quantity: 1, unit_price: input.amount, currency_id: input.currency }],

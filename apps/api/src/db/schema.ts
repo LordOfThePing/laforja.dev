@@ -108,20 +108,22 @@ export const subscriptionEvents = pgTable('subscription_events', {
   receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-// Precio vigente por plan y moneda, editable desde el panel admin. ARS es la cuota mensual y USD el
-// pase de 30 días (los dos por MercadoPago). Cambiarlo afecta solo las altas nuevas: las suscripciones existentes siguen con el monto
+// Precio vigente por plan, período y moneda, editable desde el panel admin. Se vende como pago único
+// de MercadoPago: 1 mes en ARS, o 1 año en ARS o USD (lib/prices.ts → OFFERS). Cambiarlo afecta solo las altas nuevas: las suscripciones existentes siguen con el monto
 // con el que se crearon. `amount` va en centavos para no arrastrar decimales de punto flotante.
 export const planPrices = pgTable(
   'plan_prices',
   {
     plan: subscriptionPlan('plan').notNull(),
+    period: text('period').notNull().default('month'),
     currency: text('currency').notNull(),
     amount: integer('amount').notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    primaryKey({ columns: [t.plan, t.currency] }),
+    primaryKey({ columns: [t.plan, t.period, t.currency] }),
     check('plan_prices_currency_ck', sql`${t.currency} in ('ARS', 'USD')`),
+    check('plan_prices_period_ck', sql`${t.period} in ('month', 'year')`),
     check('plan_prices_amount_ck', sql`${t.amount} > 0`),
   ],
 );

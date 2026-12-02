@@ -2,36 +2,41 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.ts';
 import { subscriptionEvents, users } from '../db/schema.ts';
 import type { Plan } from '../routes/subscription.ts';
+import type { Currency, Period } from './prices.ts';
 import { hasSubscriptionAccess } from './access.ts';
 import { type MercadoPago, MercadoPagoError, type Payment } from './mercadopago.ts';
 import { cancelSuperseded } from './supersede.ts';
 
 /**
- * Pase internacional: un pago único de Checkout Pro que da 30 días del plan, sin renovación
- * automática. Existe porque desde Argentina no hay procesador viable para suscripciones en USD
- * (Stripe no acepta cuentas AR y Lemon Squeezy se descartó); las suscripciones en ARS siguen
- * siendo preapprovals (lib/preapproval.ts).
+ * Pase: un pago único de Checkout Pro que da 1 mes o 1 año del plan, sin renovación automática.
+ * Es la única forma de comprar un plan: no se ofrecen suscripciones (las preapprovals que ya
+ * existen siguen, ver lib/preapproval.ts).
  */
-export const PASS_DAYS = 30;
+export const PERIOD_DAYS: Record<Period, number> = { month: 30, year: 365 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const PASS_TITLES: Record<Plan, string> = {
-  basic: 'La Forja — Plan Oficial (30 días)',
-  pro: 'La Forja — Plan Maestro (30 días)',
-};
+const PLAN_NAMES: Record<Plan, string> = { basic: 'Oficial', pro: 'Maestro' };
+const PERIOD_NAMES: Record<Period, string> = { month: '1 mes', year: '1 año' };
+
+export function passTitle(plan: Plan, period: Period): string {
+  return `La Forja — Plan ${PLAN_NAMES[plan]} (${PERIOD_NAMES[period]})`;
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // El external_reference de las preapprovals es el userId pelado; el prefijo distingue los pases
 // cuando MP manda notificaciones `payment` de las cuotas de una suscripción.
-export function passReference(userId: string, plan: Plan): string {
-  return `pass:${plan}:${userId}`;
+export function passReference(userId: string, plan: Plan, period: Period): string {
+  return `pass:${plan}:${period}:${userId}`;
 }
 
-export function parsePassReference(ref: string | null | undefined): { userId: string; plan: Plan } | null {
-  const match = /^pass:(basic|pro):(.+)$/.exec(ref ?? '');
-  if (!match || !UUID_RE.test(match[2]!)) return null;
-  return { plan: match[1] as Plan, userId: match[2]! };
+// Los primeros pases (`pass:<plan>:<userId>`, antes de que existiera el anual) son de 1 mes.
+export function parsePassReference(
+  ref: string | null | undefined,
+): { userId: string; plan: Plan; period: Period } | null {
+  const match = /^pass:(basic|pro):(?:(month|year):)?(.+)$/.exec(ref ?? '');
+  if (!match || !UUID_RE.test(match[3]!)) return null;
+  return { plan: match[1] as Plan, period: (match[2] as Period | undefined) ?? 'month', userId: match[3]! };
 }
 
 // Pesos por dólar. Inyectable para los tests.
@@ -64,22 +69,27 @@ export function resetPassCurrencyCache() {
 }
 
 /**
- * Crea el checkout cobrando en USD. Las cuentas de MP de Argentina en general solo aceptan ARS en
- * Checkout Pro: si MP rechaza la moneda (400), se cobra el equivalente en ARS al dólar oficial y la
- * tarjeta del exterior lo convierte.
+ * Crea el checkout en la moneda elegida. En USD: las cuentas de MP de Argentina en general solo
+ * aceptan ARS en Checkout Pro; si MP rechaza la moneda (400), se cobra el equivalente en ARS al dólar
+ * oficial y la tarjeta del exterior lo convierte.
  */
 export async function createPassCheckout(
   { mp, usdRate }: PassCheckoutDeps,
-  input: { plan: Plan; usdCents: number; userId: string; email: string; backUrl: string },
-): Promise<{ initPoint: string; preferenceId: string; currency: 'USD' | 'ARS'; amount: number }> {
+  input: { plan: Plan; period: Period; currency: Currency; cents: number; userId: string; email: string; backUrl: string },
+): Promise<{ initPoint: string; preferenceId: string; currency: Currency; amount: number }> {
   const base = {
-    title: PASS_TITLES[input.plan],
+    title: passTitle(input.plan, input.period),
     payerEmail: input.email,
-    externalReference: passReference(input.userId, input.plan),
+    externalReference: passReference(input.userId, input.plan, input.period),
     backUrl: input.backUrl,
   };
+  if (input.currency === 'ARS') {
+    const amount = input.cents / 100;
+    const pref = await mp.createPreference({ ...base, amount, currency: 'ARS' });
+    return { initPoint: pref.init_point, preferenceId: pref.id, currency: 'ARS', amount };
+  }
   if (!usdRejected) {
-    const amount = input.usdCents / 100;
+    const amount = input.cents / 100;
     try {
       const pref = await mp.createPreference({ ...base, amount, currency: 'USD' });
       return { initPoint: pref.init_point, preferenceId: pref.id, currency: 'USD', amount };
@@ -89,7 +99,7 @@ export async function createPassCheckout(
       usdRejected = true;
     }
   }
-  const amount = Math.ceil((input.usdCents / 100) * (await usdRate()));
+  const amount = Math.ceil((input.cents / 100) * (await usdRate()));
   const pref = await mp.createPreference({ ...base, amount, currency: 'ARS' });
   return { initPoint: pref.init_point, preferenceId: pref.id, currency: 'ARS', amount };
 }
@@ -98,7 +108,7 @@ export type PassResult = 'not_a_pass' | 'applied' | 'duplicate' | 'ignored' | 'r
 
 /**
  * Un pase se puede volver a comprar recién en los últimos RENEW_WINDOW_DAYS días: así nadie paga
- * meses por adelantado (como mucho queda cubierto PASS_DAYS + RENEW_WINDOW_DAYS hacia adelante).
+ * por adelantado (como mucho queda cubierto un período + RENEW_WINDOW_DAYS hacia adelante).
  * Si vence sin otro pago, el usuario vuelve a Aprendiz solo (hasSubscriptionAccess da false).
  */
 export const RENEW_WINDOW_DAYS = 5;
@@ -205,7 +215,7 @@ export async function applyPassPayment(db: Db, mp: MercadoPago, payment: Payment
           subscriptionPlan: ref.plan,
           paymentProvider: 'mercadopago_pass',
           subscriptionId: paymentId,
-          currentPeriodEnd: new Date(start.getTime() + PASS_DAYS * DAY_MS),
+          currentPeriodEnd: new Date(start.getTime() + PERIOD_DAYS[ref.period] * DAY_MS),
         })
         .where(eq(users.id, ref.userId));
       return 'applied';

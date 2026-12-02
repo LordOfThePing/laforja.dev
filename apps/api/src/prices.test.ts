@@ -27,8 +27,11 @@ describe('GET /api/prices', () => {
     const res = await req('GET', '/api/prices');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      prices: { basic: { ARS: 699900, USD: 700 }, pro: { ARS: 1999900, USD: 2000 } },
-      passDays: 30,
+      prices: {
+        basic: { month: { ARS: 699900 }, year: { ARS: 6999000, USD: 7000 } },
+        pro: { month: { ARS: 1999900 }, year: { ARS: 19999000, USD: 20000 } },
+      },
+      periodDays: { month: 30, year: 365 },
       renewWindowDays: 5,
     });
   });
@@ -43,35 +46,41 @@ describe('/api/admin/prices', () => {
   test.each([
     [{}],
     [{ prices: [] }],
-    [{ prices: [{ plan: 'gold', currency: 'ARS', amount: 100 }] }],
-    [{ prices: [{ plan: 'pro', currency: 'EUR', amount: 100 }] }],
-    [{ prices: [{ plan: 'pro', currency: 'USD', amount: 0 }] }],
-    [{ prices: [{ plan: 'pro', currency: 'USD', amount: 12.5 }] }],
-    [{ prices: [{ plan: 'pro', currency: 'USD', amount: 1_000_000_000 }] }],
+    [{ prices: [{ plan: 'gold', period: 'month', currency: 'ARS', amount: 100 }] }],
+    [{ prices: [{ plan: 'pro', period: 'year', currency: 'EUR', amount: 100 }] }],
+    [{ prices: [{ plan: 'pro', period: 'month', currency: 'USD', amount: 100 }] }],
+    [{ prices: [{ plan: 'pro', currency: 'ARS', amount: 100 }] }],
+    [{ prices: [{ plan: 'pro', period: 'year', currency: 'USD', amount: 0 }] }],
+    [{ prices: [{ plan: 'pro', period: 'year', currency: 'USD', amount: 12.5 }] }],
+    [{ prices: [{ plan: 'pro', period: 'year', currency: 'USD', amount: 2_000_000_000 }] }],
   ])('input inválido %j: 400', async (body) => {
     const res = await req('PUT', '/api/admin/prices', adminToken, body);
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'invalid_input', field: 'prices' });
   });
 
-  test('cambiar precios: las altas nuevas cobran el monto nuevo en cada provider', async () => {
+  test('cambiar precios: las compras nuevas cobran el monto nuevo', async () => {
     const res = await req('PUT', '/api/admin/prices', adminToken, {
       prices: [
-        { plan: 'pro', currency: 'ARS', amount: 2499950 },
-        { plan: 'pro', currency: 'USD', amount: 2499 },
+        { plan: 'pro', period: 'month', currency: 'ARS', amount: 2499950 },
+        { plan: 'pro', period: 'year', currency: 'USD', amount: 24999 },
       ],
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      prices: { basic: { ARS: 699900, USD: 700 }, pro: { ARS: 2499950, USD: 2499 } },
+      prices: {
+        basic: { month: { ARS: 699900 }, year: { ARS: 6999000, USD: 7000 } },
+        pro: { month: { ARS: 2499950 }, year: { ARS: 19999000, USD: 24999 } },
+      },
     });
 
     const buyer = await makeToken({ sub: 'google-comprador', email: 'comprador@example.com' });
     expect((await req('POST', '/api/subscription/create', buyer, { plan: 'pro' })).status).toBe(200);
-    expect(mp.created.at(-1)).toMatchObject({ reason: 'La Forja — Suscripción Maestro', amount: 24999.5 });
+    expect(mp.preferences.at(-1)).toMatchObject({ amount: 24999.5, currency: 'ARS' });
 
-    expect((await req('POST', '/api/subscription/create', buyer, { plan: 'pro', provider: 'mercadopago_pass' })).status).toBe(200);
-    expect(mp.preferences.at(-1)).toMatchObject({ amount: 24.99, currency: 'USD' });
+    const res2 = await req('POST', '/api/subscription/create', buyer, { plan: 'pro', period: 'year', currency: 'USD' });
+    expect(res2.status).toBe(200);
+    expect(mp.preferences.at(-1)).toMatchObject({ amount: 249.99, currency: 'USD' });
   });
 });
 

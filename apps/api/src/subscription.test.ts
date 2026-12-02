@@ -4,6 +4,7 @@ import type { createApp } from './app.ts';
 import type { Db } from './db/client.ts';
 import { subscriptionEvents, users } from './db/schema.ts';
 import { buildManifest, signManifest, verifyMpSignature } from './lib/mp-signature.ts';
+import { PLAN_REASONS } from './routes/subscription.ts';
 import type { FakeMercadoPago } from './test/fake-mp.ts';
 import { TEST_MP_WEBHOOK_SECRET, createTestApp, makeToken } from './test/setup.ts';
 
@@ -67,14 +68,29 @@ function webhook(
   });
 }
 
+// Ya no se venden suscripciones: estas preapprovals representan las que quedaron de antes.
+let preSeq = 0;
+function openPreapproval(userId: string, plan: 'basic' | 'pro' = 'pro'): string {
+  preSeq += 1;
+  const id = `pre-legacy-${preSeq}`;
+  mp.preapprovals.set(id, {
+    id,
+    status: 'pending',
+    external_reference: userId,
+    reason: PLAN_REASONS[plan],
+    next_payment_date: null,
+    auto_recurring: { transaction_amount: plan === 'pro' ? 19999 : 6999, currency_id: 'ARS' },
+  });
+  return id;
+}
+
 async function subscribe(
   userId: string,
-  token: string,
+  _token: string,
   nextPayment = '2099-10-25T12:00:00.000Z',
   plan: 'basic' | 'pro' = 'pro',
 ) {
-  const res = await post('/api/subscription/create', token, { plan });
-  const { preapprovalId } = (await res.json()) as { preapprovalId: string };
+  const preapprovalId = openPreapproval(userId, plan);
   const pre = mp.preapprovals.get(preapprovalId);
   if (!pre) throw new Error('preapproval inexistente');
   pre.status = 'authorized';
@@ -83,59 +99,6 @@ async function subscribe(
   expect((await getUser(userId)).subscriptionStatus).toBe('active');
   return preapprovalId;
 }
-
-describe('POST /api/subscription/create', () => {
-  test('sin auth: 401', async () => {
-    expect((await post('/api/subscription/create')).status).toBe(401);
-  });
-
-  test('sin plan: 400', async () => {
-    const { token } = await newUser();
-    const res = await post('/api/subscription/create', token);
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'invalid_plan' });
-  });
-
-  test('plan basic: crea la preapproval con el precio de Oficial', async () => {
-    const { token, id } = await newUser();
-    const res = await post('/api/subscription/create', token, { plan: 'basic' });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { initPoint: string; preapprovalId: string; plan: string };
-    expect(body.plan).toBe('basic');
-    expect(body.initPoint).toStartWith('https://mp.test/checkout/');
-    expect(mp.created.at(-1)).toEqual({
-      reason: 'La Forja — Suscripción Oficial',
-      amount: 6999,
-      payerEmail: `s${userSeq}@example.com`,
-      externalReference: id,
-      backUrl: 'http://localhost:3000/dashboard/gracias',
-    });
-  });
-
-  test('plan pro: crea la preapproval con el precio de Maestro', async () => {
-    const { token } = await newUser();
-    const res = await post('/api/subscription/create', token, { plan: 'pro' });
-    expect(res.status).toBe(200);
-    expect(mp.created.at(-1)).toMatchObject({
-      reason: 'La Forja — Suscripción Maestro',
-      amount: 19999,
-    });
-  });
-
-  test('ya suscripto: 409', async () => {
-    const { token, id } = await newUser();
-    await subscribe(id, token);
-    expect((await post('/api/subscription/create', token, { plan: 'pro' })).status).toBe(409);
-  });
-
-  test('MP caído: 502', async () => {
-    const { token } = await newUser();
-    mp.failNext = true;
-    const res = await post('/api/subscription/create', token, { plan: 'pro' });
-    expect(res.status).toBe(502);
-    expect(await res.json()).toEqual({ error: 'payment_provider_error' });
-  });
-});
 
 describe('webhook subscription_preapproval', () => {
   test('authorized: activa al usuario con período + 3 días de gracia', async () => {
@@ -155,8 +118,7 @@ describe('webhook subscription_preapproval', () => {
 
   test('firma inválida: 401 y no toca nada', async () => {
     const { token, id } = await newUser();
-    const res = await post('/api/subscription/create', token, { plan: 'pro' });
-    const { preapprovalId } = (await res.json()) as { preapprovalId: string };
+    const preapprovalId = openPreapproval(id, 'pro');
     const pre = mp.preapprovals.get(preapprovalId);
     if (pre) pre.status = 'authorized';
 
@@ -165,9 +127,8 @@ describe('webhook subscription_preapproval', () => {
   });
 
   test('data.id del query distinto al firmado: 401', async () => {
-    const { token } = await newUser();
-    const res = await post('/api/subscription/create', token, { plan: 'pro' });
-    const { preapprovalId } = (await res.json()) as { preapprovalId: string };
+    const { id } = await newUser();
+    const preapprovalId = openPreapproval(id, 'pro');
     const status = (await webhook('subscription_preapproval', preapprovalId, { tamperId: 'pre-otro' })).status;
     expect(status).toBe(401);
   });
@@ -190,8 +151,7 @@ describe('webhook subscription_preapproval', () => {
 
   test('cancelar una preapproval vieja no toca la suscripción vigente', async () => {
     const { token, id } = await newUser();
-    const oldRes = await post('/api/subscription/create', token, { plan: 'pro' });
-    const { preapprovalId: oldId } = (await oldRes.json()) as { preapprovalId: string };
+    const oldId = openPreapproval(id, 'pro');
     await subscribe(id, token);
 
     const old = mp.preapprovals.get(oldId);
@@ -203,8 +163,7 @@ describe('webhook subscription_preapproval', () => {
 
   test('MP falla al consultar: 502 y el reintento procesa', async () => {
     const { token, id } = await newUser();
-    const res = await post('/api/subscription/create', token, { plan: 'pro' });
-    const { preapprovalId } = (await res.json()) as { preapprovalId: string };
+    const preapprovalId = openPreapproval(id, 'pro');
     const pre = mp.preapprovals.get(preapprovalId);
     if (!pre) throw new Error('preapproval inexistente');
     pre.status = 'authorized';
@@ -292,13 +251,13 @@ describe('upgrade Oficial → Maestro', () => {
     return webhook('subscription_preapproval', preapprovalId);
   }
 
-  test('Oficial puede crear el Maestro; Oficial → Oficial sigue en 409', async () => {
+  test('Oficial mensual puede comprar el Maestro (pago único); Oficial → Oficial sigue en 409', async () => {
     const { token, id } = await newUser();
     await subscribe(id, token, undefined, 'basic');
     expect((await post('/api/subscription/create', token, { plan: 'basic' })).status).toBe(409);
     const res = await post('/api/subscription/create', token, { plan: 'pro' });
     expect(res.status).toBe(200);
-    expect(mp.created.at(-1)?.reason).toBe('La Forja — Suscripción Maestro');
+    expect(mp.preferences.at(-1)?.title).toBe('La Forja — Plan Maestro (1 mes)');
   });
 
   test('Maestro no puede bajar a Oficial: 409', async () => {
@@ -310,8 +269,7 @@ describe('upgrade Oficial → Maestro', () => {
   test('al activarse el Maestro se cancela el Oficial en MP', async () => {
     const { token, id } = await newUser();
     const oldId = await subscribe(id, token, undefined, 'basic');
-    const res = await post('/api/subscription/create', token, { plan: 'pro' });
-    const { preapprovalId } = (await res.json()) as { preapprovalId: string };
+    const preapprovalId = openPreapproval(id, 'pro');
 
     expect((await authorize(preapprovalId)).status).toBe(200);
     const user = await getUser(id);
@@ -327,8 +285,7 @@ describe('upgrade Oficial → Maestro', () => {
   test('si MP falla al cancelar el Oficial: 502, nada cambia, y el reintento termina el upgrade', async () => {
     const { token, id } = await newUser();
     const oldId = await subscribe(id, token, undefined, 'basic');
-    const res = await post('/api/subscription/create', token, { plan: 'pro' });
-    const { preapprovalId } = (await res.json()) as { preapprovalId: string };
+    const preapprovalId = openPreapproval(id, 'pro');
     const pre = mp.preapprovals.get(preapprovalId);
     if (!pre) throw new Error('preapproval inexistente');
     pre.status = 'authorized';
@@ -346,8 +303,7 @@ describe('upgrade Oficial → Maestro', () => {
   test('un Oficial que se activa tarde sobre un Maestro vigente se cancela y no pisa nada', async () => {
     const { token, id } = await newUser();
     // Checkout de Oficial abierto que se paga después de haberse suscripto al Maestro.
-    const stale = await post('/api/subscription/create', token, { plan: 'basic' });
-    const { preapprovalId: staleId } = (await stale.json()) as { preapprovalId: string };
+    const staleId = openPreapproval(id, 'basic');
     const proId = await subscribe(id, token, undefined, 'pro');
 
     expect((await authorize(staleId)).status).toBe(200);
