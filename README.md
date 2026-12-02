@@ -9,7 +9,7 @@ Academia de herramientas y prompts para trabajar con agentes de IA. Videos de Yo
 
 ## Idea en una línea
 
-Una biblioteca curada de herramientas agénticas con tres niveles: **Aprendiz** (gratis, 1 desbloqueo por mes), **Oficial** (3 desbloqueos por mes) y **Maestro** (acceso ilimitado), con precios en ARS y USD editables desde `/admin/precios`. Pagos con MercadoPago Checkout Pro, siempre pago único: 1 mes en ARS o 1 año en ARS o USD (sin suscripciones).
+Una biblioteca curada de herramientas agénticas con tres niveles: **Aprendiz** (gratis, 1 desbloqueo por mes), **Oficial** (3 desbloqueos por mes) y **Maestro** (acceso ilimitado), con precios en ARS y USD editables desde `/admin/precios`. Pagos con MercadoPago: suscripción mensual en ARS (Preapproval) o 1 año de pago único en ARS o USD (Checkout Pro).
 
 ## Estado
 

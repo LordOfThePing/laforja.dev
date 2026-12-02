@@ -52,11 +52,15 @@ así el cupo se resetea a la medianoche local del día 1, no a la de UTC.
 
 ### Planes y precios
 
-**Solo se vende pago único.** Cada plan se compra por **1 mes** (en pesos) o por
-**1 año** (en pesos o en dólares), con MercadoPago Checkout Pro. No se ofrecen
-suscripciones ni cobros automáticos: al vencer, el usuario vuelve a pagar o
-pasa al plan gratis. Las suscripciones mensuales (preapprovals) que ya existían
-siguen funcionando hasta que se cancelen (ver abajo), pero no se crean nuevas.
+Cada plan se vende de dos formas:
+
+- **1 mes en pesos = suscripción mensual** (MP Preapproval, débito automático
+  hasta que se cancele).
+- **1 año en pesos o en dólares = pago único** (MP Checkout Pro, no se renueva
+  solo: al vencer, el usuario vuelve a pagar o pasa al plan gratis).
+
+Los pases de 1 mes vendidos antes de que volviera la
+suscripción (2026-12-02) siguen hasta vencer; no se venden más.
 
 - Los montos viven en `plan_prices` (`plan`, `period`, `currency`, en centavos)
   y se editan en **/admin/precios**. Se venden tres combinaciones por plan
@@ -74,7 +78,7 @@ siguen funcionando hasta que se cancelen (ver abajo), pero no se crean nuevas.
 - `users.payment_provider` es `mercadopago_pass` para los pagos únicos y
   `mercadopago` para las suscripciones viejas.
 
-## MercadoPago Preapproval — suscripciones existentes (ya no se venden)
+## MercadoPago Preapproval — suscripción mensual en pesos
 
 ### Creación
 
@@ -193,10 +197,10 @@ suscripción vigente. En `make reconcile DRY=1` solo se decide, no se cancela na
 Cualquier error de la API de MP en un endpoint se devuelve como
 `502 {"error":"payment_provider_error"}`.
 
-## Pago único (1 mes o 1 año) — Checkout Pro
+## Pago único (1 año) — Checkout Pro
 
-Es la única forma de comprar un plan (`apps/api/src/lib/pass.ts`). Dura
-`PERIOD_DAYS`: 30 días el mes, 365 el año. No se renueva solo. (Stripe no
+Es como se vende el año (`apps/api/src/lib/pass.ts`). Dura `PERIOD_DAYS`: 365
+días el año (30 los pases de 1 mes que quedaron). No se renueva solo. (Stripe no
 acepta cuentas AR y Lemon Squeezy se descartó: no hay suscripciones en USD.)
 
 ### Creación
@@ -269,7 +273,7 @@ notificaciones.
 | `GET` | `/api/certificates/:id` | Público (es el link que se comparte): `recipientName`, `courseTitle`, `courseSlug`, `issuedAt`, `verifyUrl` |
 | `GET` | `/api/certificates/:id/pdf` | Público. A4 apaisado con Instrument Serif embebida (`apps/api/src/assets/fonts`, OFL). La web lo sirve en `/certificados/:id.pdf` |
 | `GET` | `/api/prices` | Público. `{ prices: { basic: { month: { ARS }, year: { ARS, USD } }, pro: … }, periodDays: { month, year }, renewWindowDays }`, montos en centavos |
-| `POST` | `/api/subscription/create` | Requiere auth. `{ plan, provider? }`. `{ plan, period, currency }`: crea una preferencia de Checkout Pro (pago único), devuelve `{ initPoint, preferenceId, plan, period, charge }`. No crea preapprovals |
+| `POST` | `/api/subscription/create` | Requiere auth. `{ plan, period, currency }`. `month`/`ARS` (default): crea una preapproval y devuelve `{ initPoint, preapprovalId, plan, period }` (409 `already_subscribed` con plan vigente, salvo Oficial → Maestro). `year`/`ARS\|USD`: crea una preferencia de Checkout Pro y devuelve `{ initPoint, preferenceId, plan, period, charge }` |
 | `POST` | `/api/subscription/pass/confirm` | Requiere auth. `{ paymentId }`: consulta el pago a MP y aplica el pase si es del usuario. `404 invalid_payment` si no |
 | `POST` | `/api/subscription/cancel` | Requiere auth. Cancela la preapproval, conserva el período pago. Con un pase: `409 one_time_payment` |
 | `POST` | `/webhooks/mercadopago` | Webhook de MP (firma `x-signature`, idempotente): suscripciones y pagos de pases |
