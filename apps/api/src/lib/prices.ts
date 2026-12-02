@@ -6,8 +6,8 @@ import type { Plan } from '../routes/subscription.ts';
 export type Currency = 'ARS' | 'USD';
 export type Period = 'month' | 'year';
 
-// Lo único que se vende: pago único de 1 mes en pesos, o de 1 año en pesos o en dólares. Ya no hay
-// suscripción mensual (las preapprovals que existen siguen hasta que se cancelen).
+// Lo que se vende: 1 mes en pesos es la suscripción mensual (preapproval, se debita sola); 1 año es
+// un pago único (lib/pass.ts), en pesos o en dólares.
 export const OFFERS: readonly { period: Period; currency: Currency }[] = [
   { period: 'month', currency: 'ARS' },
   { period: 'year', currency: 'ARS' },

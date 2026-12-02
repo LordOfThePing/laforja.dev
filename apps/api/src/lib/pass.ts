@@ -8,9 +8,9 @@ import { type MercadoPago, MercadoPagoError, type Payment } from './mercadopago.
 import { cancelSuperseded } from './supersede.ts';
 
 /**
- * Pase: un pago único de Checkout Pro que da 1 mes o 1 año del plan, sin renovación automática.
- * Es la única forma de comprar un plan: no se ofrecen suscripciones (las preapprovals que ya
- * existen siguen, ver lib/preapproval.ts).
+ * Pase: un pago único de Checkout Pro que da 1 año del plan, sin renovación automática. El mes se
+ * vende como suscripción (lib/preapproval.ts); los pases de 1 mes que ya se vendieron siguen
+ * funcionando hasta vencer.
  */
 export const PERIOD_DAYS: Record<Period, number> = { month: 30, year: 365 };
 const DAY_MS = 24 * 60 * 60 * 1000;

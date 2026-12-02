@@ -100,6 +100,56 @@ async function subscribe(
   return preapprovalId;
 }
 
+describe('POST /api/subscription/create (1 mes en pesos)', () => {
+  test('crea una suscripción mensual en ARS con el precio del mes', async () => {
+    const { token, id } = await newUser();
+    const before = mp.preferences.length;
+    const res = await post('/api/subscription/create', token, { plan: 'basic', period: 'month', currency: 'ARS' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      plan: 'basic',
+      period: 'month',
+      preapprovalId: expect.any(String),
+      initPoint: expect.stringContaining('https://mp.test/checkout/pre-'),
+    });
+    expect(mp.created.at(-1)).toEqual({
+      reason: PLAN_REASONS.basic,
+      amount: 6999,
+      payerEmail: expect.stringContaining('@example.com'),
+      externalReference: id,
+      backUrl: 'http://localhost:3000/dashboard/gracias',
+    });
+    expect(mp.preferences.length).toBe(before);
+  });
+
+  test('sin período ni moneda: también es la suscripción mensual', async () => {
+    const { token } = await newUser();
+    const res = await post('/api/subscription/create', token, { plan: 'pro' });
+    expect(res.status).toBe(200);
+    expect(mp.created.at(-1)).toMatchObject({ reason: PLAN_REASONS.pro, amount: 19999 });
+  });
+
+  test('con un pase anual vigente del mismo plan: 409', async () => {
+    const { token, id } = await newUser();
+    await db
+      .update(users)
+      .set({
+        subscriptionStatus: 'active',
+        subscriptionPlan: 'basic',
+        paymentProvider: 'mercadopago_pass',
+        currentPeriodEnd: new Date(Date.now() + 200 * 24 * 60 * 60 * 1000),
+      })
+      .where(eq(users.id, id));
+    expect((await post('/api/subscription/create', token, { plan: 'basic' })).status).toBe(409);
+  });
+
+  test('MP falla al crear: 502', async () => {
+    const { token } = await newUser();
+    mp.failNext = true;
+    expect((await post('/api/subscription/create', token, { plan: 'basic' })).status).toBe(502);
+  });
+});
+
 describe('webhook subscription_preapproval', () => {
   test('authorized: activa al usuario con período + 3 días de gracia', async () => {
     const { token, id } = await newUser();
@@ -251,13 +301,15 @@ describe('upgrade Oficial → Maestro', () => {
     return webhook('subscription_preapproval', preapprovalId);
   }
 
-  test('Oficial mensual puede comprar el Maestro (pago único); Oficial → Oficial sigue en 409', async () => {
+  test('Oficial mensual puede suscribirse al Maestro o pagar el año; Oficial → Oficial sigue en 409', async () => {
     const { token, id } = await newUser();
     await subscribe(id, token, undefined, 'basic');
     expect((await post('/api/subscription/create', token, { plan: 'basic' })).status).toBe(409);
-    const res = await post('/api/subscription/create', token, { plan: 'pro' });
+    expect((await post('/api/subscription/create', token, { plan: 'pro' })).status).toBe(200);
+    expect(mp.created.at(-1)?.reason).toBe(PLAN_REASONS.pro);
+    const res = await post('/api/subscription/create', token, { plan: 'pro', period: 'year', currency: 'USD' });
     expect(res.status).toBe(200);
-    expect(mp.preferences.at(-1)?.title).toBe('La Forja — Plan Maestro (1 mes)');
+    expect(mp.preferences.at(-1)?.title).toBe('La Forja — Plan Maestro (1 año)');
   });
 
   test('Maestro no puede bajar a Oficial: 409', async () => {

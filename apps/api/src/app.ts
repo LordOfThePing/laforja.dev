@@ -102,6 +102,7 @@ export function createApp({
     '/api/subscription',
     subscriptionRoutes({
       auth,
+      backUrl: `${frontendUrl}/dashboard/gracias`,
       passBackUrl: `${frontendUrl}/dashboard/gracias?pase=1`,
       mp,
       usdRate,

@@ -11,7 +11,9 @@ import type { FakeMercadoPago } from './test/fake-mp.ts';
 import { TEST_MP_WEBHOOK_SECRET, TEST_USD_RATE, createTestApp, makeToken } from './test/setup.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PASS_DAYS = PERIOD_DAYS.month;
+const PASS_DAYS = PERIOD_DAYS.year;
+// El mes en pesos es una suscripción (subscription.test.ts): los pases que se venden son de 1 año.
+const YEAR = { period: 'year', currency: 'ARS' } as const;
 
 let app: ReturnType<typeof createApp>;
 let db: Db;
@@ -53,7 +55,7 @@ function pay(
   userId: string,
   plan: 'basic' | 'pro',
   status: PaymentStatus = 'approved',
-  period: 'month' | 'year' = 'month',
+  period: 'month' | 'year' = 'year',
 ): Payment {
   paymentSeq += 1;
   const payment: Payment = {
@@ -98,21 +100,21 @@ describe('passReference', () => {
 });
 
 describe('POST /api/subscription/create', () => {
-  test('sin período ni moneda: 1 mes en pesos, con el precio del plan', async () => {
+  test('1 año en pesos: preferencia de Checkout Pro con el precio anual', async () => {
     const { token, id } = await newUser();
-    const res = await post('/api/subscription/create', token, { plan: 'pro' });
+    const res = await post('/api/subscription/create', token, { plan: 'pro', ...YEAR });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       plan: 'pro',
-      period: 'month',
-      charge: { currency: 'ARS', amount: 19999 },
+      period: 'year',
+      charge: { currency: 'ARS', amount: 199990 },
       initPoint: expect.stringContaining('https://mp.test/checkout/'),
     });
     expect(mp.preferences.at(-1)).toMatchObject({
-      title: 'La Forja — Plan Maestro (1 mes)',
+      title: 'La Forja — Plan Maestro (1 año)',
       currency: 'ARS',
-      amount: 19999,
-      externalReference: passReference(id, 'pro', 'month'),
+      amount: 199990,
+      externalReference: passReference(id, 'pro', 'year'),
       backUrl: 'http://localhost:3000/dashboard/gracias?pase=1',
     });
   });
@@ -157,16 +159,16 @@ describe('POST /api/subscription/create', () => {
     expect(await res.json()).toEqual({ error: 'invalid_offer' });
   });
 
-  test('ya no se crean suscripciones: nunca llama a /preapproval', async () => {
+  test('el año nunca crea una suscripción', async () => {
     const { token } = await newUser();
     const before = mp.preapprovals.size;
-    await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago' });
+    await post('/api/subscription/create', token, { plan: 'basic', ...YEAR });
     expect(mp.preapprovals.size).toBe(before);
   });
 });
 
 describe('webhook payment', () => {
-  test('pago aprobado: activa el plan por 30 días; notificaciones repetidas no suman días', async () => {
+  test('pago aprobado: activa el plan por 365 días; notificaciones repetidas no suman días', async () => {
     const { id } = await newUser();
     const payment = pay(id, 'pro');
     const res = await webhook(String(payment.id));
@@ -203,7 +205,7 @@ describe('webhook payment', () => {
     const { token, id } = await newUser();
     await webhook(String(pay(id, 'basic').id));
 
-    const res = await post('/api/subscription/create', token, { plan: 'basic' });
+    const res = await post('/api/subscription/create', token, { plan: 'basic', ...YEAR });
     expect(res.status).toBe(409);
     const body = (await res.json()) as { error: string; renewFrom: string };
     expect(body.error).toBe('renewal_too_early');
@@ -223,7 +225,7 @@ describe('webhook payment', () => {
     expect((await getUser(id)).subscriptionStatus).toBe('active');
   });
 
-  test('en los últimos días: renovar suma 30 días al vencimiento, y un segundo pago se reembolsa', async () => {
+  test('en los últimos días: renovar suma 1 año al vencimiento, y un segundo pago se reembolsa', async () => {
     const { token, id } = await newUser();
     await webhook(String(pay(id, 'basic').id));
     await db
@@ -231,7 +233,7 @@ describe('webhook payment', () => {
       .set({ currentPeriodEnd: new Date(Date.now() + 3 * DAY_MS) })
       .where(eq(users.id, id));
 
-    expect((await post('/api/subscription/create', token, { plan: 'basic' })).status).toBe(200);
+    expect((await post('/api/subscription/create', token, { plan: 'basic', ...YEAR })).status).toBe(200);
     await webhook(String(pay(id, 'basic').id));
     expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(3 + PASS_DAYS);
 
@@ -253,7 +255,7 @@ describe('webhook payment', () => {
     };
     expect(me.subscription.hasAccess).toBe(false);
 
-    expect((await post('/api/subscription/create', token, { plan: 'pro' })).status).toBe(200);
+    expect((await post('/api/subscription/create', token, { plan: 'pro', ...YEAR })).status).toBe(200);
     await webhook(String(pay(id, 'pro').id));
     expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(PASS_DAYS);
   });
@@ -261,7 +263,7 @@ describe('webhook payment', () => {
   test('pasar de Oficial a Maestro con el pase vigente: se puede y arranca de cero', async () => {
     const { token, id } = await newUser();
     await webhook(String(pay(id, 'basic').id));
-    expect((await post('/api/subscription/create', token, { plan: 'pro' })).status).toBe(200);
+    expect((await post('/api/subscription/create', token, { plan: 'pro', ...YEAR })).status).toBe(200);
     await webhook(String(pay(id, 'pro').id));
     const user = await getUser(id);
     expect(user.subscriptionPlan).toBe('pro');
@@ -271,7 +273,7 @@ describe('webhook payment', () => {
   test('con un pase Maestro vigente: no se puede comprar Oficial, y un pago tardío de Oficial se reembolsa', async () => {
     const { token, id } = await newUser();
     await webhook(String(pay(id, 'pro').id));
-    const res = await post('/api/subscription/create', token, { plan: 'basic' });
+    const res = await post('/api/subscription/create', token, { plan: 'basic', ...YEAR });
     expect(res.status).toBe(409);
 
     const late = pay(id, 'basic');

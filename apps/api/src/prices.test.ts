@@ -76,7 +76,7 @@ describe('/api/admin/prices', () => {
 
     const buyer = await makeToken({ sub: 'google-comprador', email: 'comprador@example.com' });
     expect((await req('POST', '/api/subscription/create', buyer, { plan: 'pro' })).status).toBe(200);
-    expect(mp.preferences.at(-1)).toMatchObject({ amount: 24999.5, currency: 'ARS' });
+    expect(mp.created.at(-1)).toMatchObject({ amount: 24999.5 });
 
     const res2 = await req('POST', '/api/subscription/create', buyer, { plan: 'pro', period: 'year', currency: 'USD' });
     expect(res2.status).toBe(200);
