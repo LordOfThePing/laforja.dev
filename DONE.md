@@ -5,6 +5,7 @@ Ver `CLAUDE.md` (§2) para el workflow.
 
 ---
 
+- 2026-12-02 — Suscripción mensual de vuelta para quien paga en ARS; 1 año sigue de pago único — ba9a0de, 0aba461, 89c628e
 - 2026-12-02 — Planes solo como pago único: 1 mes (ARS) o 1 año (ARS o USD), sin suscripción mensual — 0ee3609, a29d9ec, 4890c2f
 - 2026-12-02 — Pase USD: renovación solo en los últimos 5 días (reembolso de pagos de más) y moneda ARS/USD a elección — b3eab17, df5fe2a, 836e430
 - 2026-12-02 — Cobro internacional con pase de 30 días en USD por MP Checkout Pro (reemplaza Lemon Squeezy) y planes en USD — cb6295a, a0648d8, 1237b57
