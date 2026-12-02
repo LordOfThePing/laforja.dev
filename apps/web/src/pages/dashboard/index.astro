@@ -12,7 +12,7 @@ const session = await getSession(Astro.request);
 const user = session?.user;
 if (!user) return Astro.redirect(loginUrl('/dashboard'));
 
-type Notice = 'cancelled' | 'no_active_subscription' | 'payment_provider_error';
+type Notice = 'cancelled' | 'no_active_subscription' | 'payment_provider_error' | 'one_time_payment';
 let notice: Notice | null = null;
 
 if (Astro.request.method === 'POST') {
@@ -42,18 +42,27 @@ if (!me) return Astro.redirect(loginUrl('/dashboard'));
 const { subscription, unlocks } = me;
 const isAdmin = me.user.role === 'admin';
 const periodEnd = formatDate(subscription.currentPeriodEnd);
-const canCancel = subscription.status === 'active' || subscription.status === 'paused';
+const isPass = subscription.provider === 'mercadopago_pass';
+// Un pase no se renueva: no hay nada que cancelar.
+const canCancel = !isPass && (subscription.status === 'active' || subscription.status === 'paused');
 const planLabel = subscription.plan === 'basic' ? 'Oficial' : subscription.plan === 'pro' ? 'Maestro' : null;
 
 const statusLabel: Record<string, string> = {
   none: 'Sin suscripción',
-  active: planLabel ? `Plan ${planLabel}` : 'Activa',
+  active: isPass && !subscription.hasAccess
+    ? `Plan ${planLabel ?? ''} — vencido`
+    : planLabel ? `Plan ${planLabel}` : 'Activa',
   paused: 'Pausada — el último cobro falló',
   cancelled: planLabel ? `Plan ${planLabel} — cancelada` : 'Cancelada',
 };
 
 let statusDetail: string;
-if (subscription.status === 'active') {
+if (subscription.status === 'active' && isPass) {
+  const what = subscription.plan === 'basic' ? '3 desbloqueos por mes' : 'Acceso ilimitado';
+  statusDetail = subscription.hasAccess
+    ? `${what}. Pago único: acceso hasta el ${periodEnd}, no se renueva solo. Si comprás más días antes, se suman.`
+    : `Tu acceso terminó${periodEnd ? ` el ${periodEnd}` : ''}. Volvés a Aprendiz hasta que compres otro período.`;
+} else if (subscription.status === 'active') {
   if (subscription.plan === 'basic') {
     statusDetail = periodEnd
       ? `3 desbloqueos por mes. Se renueva sola, acceso pago hasta el ${periodEnd}.`
@@ -64,9 +73,9 @@ if (subscription.status === 'active') {
       : 'Acceso ilimitado. Se renueva sola cada mes.';
   }
 } else if (subscription.status === 'paused') {
-  statusDetail = subscription.provider === 'lemonsqueezy'
-    ? 'No pudimos cobrar la cuota con tu tarjeta. Lemon Squeezy reintenta durante unos días; actualizá el medio de pago desde el link del mail que te mandó.'
-    : 'MercadoPago no pudo cobrar la cuota. Revisá el medio de pago en tu cuenta de MercadoPago.';
+  statusDetail = 'MercadoPago no pudo cobrar la cuota. Revisá el medio de pago en tu cuenta de MercadoPago.';
+} else if (subscription.status === 'cancelled' && isPass) {
+  statusDetail = 'El pago se reintegró y el acceso terminó.';
 } else if (subscription.status === 'cancelled') {
   statusDetail = subscription.hasAccess && periodEnd
     ? `No se va a renovar. Mantenés el acceso hasta el ${periodEnd}.`
@@ -95,8 +104,11 @@ const plans = tier === 'aprendiz' || tier === 'basic' ? await loadPlanPricing(As
     )}
     {notice === 'payment_provider_error' && (
       <p class="dash__notice" role="alert">
-        {subscription.provider === 'lemonsqueezy' ? 'Lemon Squeezy' : 'MercadoPago'} no respondió. Probá de nuevo en unos minutos.
+        MercadoPago no respondió. Probá de nuevo en unos minutos.
       </p>
+    )}
+    {notice === 'one_time_payment' && (
+      <p class="dash__notice" role="alert">Tu plan es un pago único: no se renueva, así que no hay nada que cancelar.</p>
     )}
 
     <div class="dash__grid">
@@ -106,6 +118,11 @@ const plans = tier === 'aprendiz' || tier === 'basic' ? await loadPlanPricing(As
           {statusLabel[subscription.status] ?? subscription.status}
         </p>
         <p class="box__text">{statusDetail}</p>
+        {isPass && (
+          <a href={`/suscripcion?region=intl${subscription.plan ? `&plan=${subscription.plan}` : ''}#planes`} class="btn btn--ghost">
+            {subscription.hasAccess ? 'Sumar más días' : 'Comprar otro período'}
+          </a>
+        )}
 
 
         {canCancel && (

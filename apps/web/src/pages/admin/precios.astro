@@ -24,8 +24,8 @@ const plans = [
   { id: 'pro', label: 'Maestro', detail: 'Acceso ilimitado' },
 ] as const;
 const currencies = [
-  { id: 'ARS', label: 'ARS', provider: 'MercadoPago (Argentina)', step: '1' },
-  { id: 'USD', label: 'USD', provider: 'Lemon Squeezy (internacional)', step: '0.01' },
+  { id: 'ARS', label: 'ARS', provider: 'suscripción mensual (Argentina)', step: '1', per: '/ mes' },
+  { id: 'USD', label: 'USD', provider: 'pago único de 30 días (internacional)', step: '0.01', per: '/ 30 días' },
 ] as const;
 ---
 
@@ -56,7 +56,7 @@ const currencies = [
                 required
                 value={prices[plan.id][cur.id] / 100}
               />
-              <small class="dim mono">Hoy: {formatPrice(prices[plan.id][cur.id], cur.id)} / mes</small>
+              <small class="dim mono">Hoy: {formatPrice(prices[plan.id][cur.id], cur.id)} {cur.per}</small>
             </label>
           ))}
         </div>

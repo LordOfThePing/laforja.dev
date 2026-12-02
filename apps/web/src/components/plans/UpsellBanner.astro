@@ -26,7 +26,7 @@ const price = pricing.price('pro');
     {price && (
       <p class="upsell__price">
         {price}
-        <span class="mono">{pricing.currency} / mes</span>
+        <span class="mono">{pricing.per}</span>
       </p>
     )}
     <a href={pricing.subscribeHref('pro')} class="btn btn--primary">

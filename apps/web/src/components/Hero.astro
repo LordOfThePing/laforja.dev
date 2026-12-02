@@ -43,12 +43,12 @@ const pro = plans.price('pro');
       <a href={plans.subscribeHref('basic')} class="hero__stat" role="listitem">
         <div class="hero__stat-tier mono">Oficial</div>
         <div class="hero__stat-num">{basic ?? '3 / mes'}</div>
-        <div class="hero__stat-lbl">{basic ? `${plans.currency} / mes · 3 herramientas` : '3 herramientas premium'}</div>
+        <div class="hero__stat-lbl">{basic ? `${plans.per} · 3 herramientas` : '3 herramientas premium'}</div>
       </a>
       <a href={plans.subscribeHref('pro')} class="hero__stat hero__stat--pro" role="listitem">
         <div class="hero__stat-tier mono">Maestro</div>
         <div class="hero__stat-num">{pro ?? '∞'}</div>
-        <div class="hero__stat-lbl">{pro ? `${plans.currency} / mes · todo + cursos` : 'toda la biblioteca + cursos'}</div>
+        <div class="hero__stat-lbl">{pro ? `${plans.per} · todo + cursos` : 'toda la biblioteca + cursos'}</div>
       </a>
     </div>
   </div>

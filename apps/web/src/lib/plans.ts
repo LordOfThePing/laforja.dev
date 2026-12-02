@@ -1,5 +1,5 @@
 import { type Currency, type Me, type Plan, type Prices, getPrices } from './api';
-import { type Region, formatPrice, regionCurrency, resolveRegion } from './pricing';
+import { type Region, formatPrice, pricePer, regionCurrency, resolveRegion } from './pricing';
 
 export type Tier = 'aprendiz' | Plan;
 
@@ -15,7 +15,7 @@ export const PLAN_FEATURES: Record<Tier, string[]> = {
   basic: [
     '3 herramientas premium por mes',
     'Todas las herramientas gratis',
-    'Cancelás cuando quieras, sin perder lo pagado',
+    'Sin permanencia: dejás cuando quieras, sin perder lo pagado',
   ],
   pro: [
     'Toda la biblioteca, sin cupo',
@@ -35,18 +35,21 @@ export type PlanPricing = {
   pricing: Prices | null;
   region: Region;
   currency: Currency;
+  // "ARS / mes" o "USD / 30 días": va al lado del monto.
+  per: string;
   price: (plan: Plan) => string | null;
   subscribeHref: (plan?: Plan) => string;
 };
 
 export async function loadPlanPricing(request: Request, url: URL): Promise<PlanPricing> {
   const pricing = await getPrices();
-  const region = resolveRegion(request, url, pricing);
+  const region = resolveRegion(request, url);
   const currency = regionCurrency(region);
   return {
     pricing,
     region,
     currency,
+    per: pricePer(region, pricing),
     price: (plan) => (pricing ? formatPrice(pricing.prices[plan][currency], currency) : null),
     subscribeHref: (plan) => `/suscripcion?region=${region}${plan ? `&plan=${plan}` : ''}#planes`,
   };

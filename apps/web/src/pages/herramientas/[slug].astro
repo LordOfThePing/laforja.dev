@@ -162,7 +162,7 @@ const commentErrors: Record<CommentNotice, string> = {
                 <a href={loginUrl(Astro.url.pathname)} class="btn btn--primary">Ingresar con Google</a>
                 {plans?.price('pro') && (
                   <p class="gate__alt">
-                    ¿Querés todo abierto? <a href={plans.subscribeHref('pro')}>Maestro, {plans.price('pro')} {plans.currency} / mes</a>
+                    ¿Querés todo abierto? <a href={plans.subscribeHref('pro')}>Maestro, {plans.price('pro')} {plans.per}</a>
                   </p>
                 )}
               </>
@@ -198,7 +198,7 @@ const commentErrors: Record<CommentNotice, string> = {
                 </form>
                 {plans?.price('pro') && (
                   <p class="gate__alt">
-                    O abrí toda la biblioteca sin contar: <a href={plans.subscribeHref('pro')}>Maestro, {plans.price('pro')} {plans.currency} / mes</a>
+                    O abrí toda la biblioteca sin contar: <a href={plans.subscribeHref('pro')}>Maestro, {plans.price('pro')} {plans.per}</a>
                   </p>
                 )}
               </>

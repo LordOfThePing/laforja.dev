@@ -10,13 +10,13 @@ const pricing = await getPrices();
 const priceText = (plan: Plan) =>
   pricing
     ? `${formatPrice(pricing.prices[plan].ARS, 'ARS')} ARS por mes` +
-      (pricing.providers.lemonsqueezy ? ` (o ${formatPrice(pricing.prices[plan].USD, 'USD')} USD por mes si pagás desde fuera de Argentina)` : '')
+      ` (o ${formatPrice(pricing.prices[plan].USD, 'USD')} USD por ${pricing.passDays} días si pagás desde fuera de Argentina)`
     : 'el precio publicado en /suscripcion';
 ---
 
 <Legal
   title="Términos y condiciones"
-  description="Condiciones de uso de La Forja: cuenta, cupo gratuito, suscripción con MercadoPago o Lemon Squeezy, cancelación y arrepentimiento."
+  description="Condiciones de uso de La Forja: cuenta, cupo gratuito, suscripción y pago único con MercadoPago, cancelación y arrepentimiento."
   updated={LEGAL_UPDATED}
 >
   <h2>1. Quiénes somos</h2>
@@ -62,12 +62,13 @@ const priceText = (plan: Plan) =>
       incluidos, y da <strong>acceso ilimitado</strong> a toda la biblioteca mientras esté vigente.
     </li>
     <li>
-      El cobro es recurrente y automático a través de <strong>MercadoPago</strong> (en pesos, desde
-      Argentina) o de <strong>Lemon Squeezy</strong> (en dólares, con tarjeta desde cualquier
-      país). Si pagás en dólares, Lemon Squeezy actúa como revendedor (<em>merchant of
-      record</em>): el cargo aparece a su nombre y ellos calculan y cobran los impuestos que
-      correspondan en tu país. Nosotros no vemos ni guardamos los datos de tu tarjeta: los procesa
-      el proveedor que elijas bajo sus propias condiciones.
+      Todos los pagos se procesan con <strong>MercadoPago</strong>. Desde Argentina, el cobro es
+      en pesos, recurrente y automático todos los meses. Desde fuera de Argentina es un
+      <strong>pago único</strong> con tarjeta que da {pricing?.passDays ?? 30} días de acceso al plan y
+      no se renueva solo; si comprás otro período antes de que venza, los días se suman. Si
+      MercadoPago cobra ese pago en pesos, el monto es el equivalente al dólar oficial del día y tu
+      banco hace la conversión. Nosotros no vemos ni guardamos los datos de tu tarjeta: los procesa
+      MercadoPago bajo sus propias condiciones.
     </li>
     <li>
       Si un cobro es rechazado, el acceso ilimitado se suspende hasta que se regularice el pago.

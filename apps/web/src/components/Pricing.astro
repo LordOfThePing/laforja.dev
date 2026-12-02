@@ -1,12 +1,14 @@
 ---
 // Pricing: tres niveles — Aprendiz (gratis), Oficial, Maestro.
 import { type Plan, getPrices } from '~/lib/api';
-import { PROVIDER_LABEL, REGION_PROVIDER, formatPrice, regionCurrency, resolveRegion } from '~/lib/pricing';
+import { formatPrice, passDays, pricePer, regionCurrency, resolveRegion } from '~/lib/pricing';
 import { PLAN_FEATURES, PLAN_TAGLINE } from '~/lib/plans';
 
 const pricing = await getPrices();
-const region = resolveRegion(Astro.request, Astro.url, pricing);
+const region = resolveRegion(Astro.request, Astro.url);
 const currency = regionCurrency(region);
+const per = pricePer(region, pricing);
+const days = passDays(pricing);
 const price = (plan: Plan) => (pricing ? formatPrice(pricing.prices[plan][currency], currency) : null);
 const other = region === 'ar' ? 'intl' : 'ar';
 const otherCurrency = regionCurrency(other);
@@ -26,10 +28,19 @@ const subscribeHref = (plan: Plan) => `/suscripcion?region=${region}&plan=${plan
     </header>
 
     <ul class="pricing__trust" aria-label="Condiciones">
-      <li>Sin permanencia: cancelás desde tu cuenta</li>
-      <li>Mantenés el acceso hasta fin del período pago</li>
+      {region === 'ar' ? (
+        <>
+          <li>Sin permanencia: cancelás desde tu cuenta</li>
+          <li>Mantenés el acceso hasta fin del período pago</li>
+        </>
+      ) : (
+        <>
+          <li>Pago único: {days} días de acceso, sin renovación automática</li>
+          <li>Renovás cuando quieras y se suman los días</li>
+        </>
+      )}
       <li>Pasás de Oficial a Maestro cuando quieras</li>
-      <li>{pricing?.providers.lemonsqueezy ? 'MercadoPago en Argentina, tarjeta en el resto del mundo' : 'Pago con MercadoPago'}</li>
+      <li>Pago con MercadoPago: pesos en Argentina, dólares con tarjeta desde el exterior</li>
     </ul>
 
     <div class="pricing__grid">
@@ -53,7 +64,7 @@ const subscribeHref = (plan: Plan) => `/suscripcion?region=${region}&plan=${plan
           {price('basic') && (
             <div class="plan__price">
               <span class="plan__price-num">{price('basic')}</span>
-              <span class="plan__price-per">{currency} / mes</span>
+              <span class="plan__price-per">{per}</span>
             </div>
           )}
           <p class="plan__tag">{PLAN_TAGLINE.basic}</p>
@@ -72,7 +83,7 @@ const subscribeHref = (plan: Plan) => `/suscripcion?region=${region}&plan=${plan
           {price('pro') && (
             <div class="plan__price">
               <span class="plan__price-num">{price('pro')}</span>
-              <span class="plan__price-per">{currency} / mes</span>
+              <span class="plan__price-per">{per}</span>
             </div>
           )}
           <p class="plan__tag">{PLAN_TAGLINE.pro}</p>
@@ -84,16 +95,14 @@ const subscribeHref = (plan: Plan) => `/suscripcion?region=${region}&plan=${plan
           Empezar Maestro
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 5l7 7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </a>
-        <p class="plan__note mono">Pago vía {PROVIDER_LABEL[REGION_PROVIDER[region]]} &middot; suscripción recurrente</p>
+        <p class="plan__note mono">Pago vía MercadoPago &middot; {region === 'ar' ? 'suscripción mensual' : `pago único por ${days} días`}</p>
       </article>
     </div>
 
-    {pricing?.providers.lemonsqueezy && (
-      <p class="pricing__alt">
-        {region === 'ar' ? '¿Pagás desde fuera de Argentina?' : '¿Estás en Argentina?'}
-        {' '}<a href={`/suscripcion?region=${other}`}>Ver precios en {otherCurrency}</a>
-      </p>
-    )}
+    <p class="pricing__alt">
+      {region === 'ar' ? '¿Pagás desde fuera de Argentina?' : '¿Estás en Argentina?'}
+      {' '}<a href={`/?region=${other}#suscripcion`}>Ver precios en {otherCurrency}</a>
+    </p>
   </div>
 </section>
 

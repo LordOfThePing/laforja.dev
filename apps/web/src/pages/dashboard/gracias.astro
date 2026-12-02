@@ -3,12 +3,21 @@ import { getSession } from 'auth-astro/server';
 import Base from '~/layouts/Base.astro';
 import Nav from '~/components/Nav.astro';
 import Footer from '~/components/Footer.astro';
-import { type Me, getMe } from '~/lib/api';
+import { type Me, confirmPass, formatDate, getMe } from '~/lib/api';
 import { loginUrl } from '~/lib/redirect';
 
 const session = await getSession(Astro.request);
 const user = session?.user;
 if (!user) return Astro.redirect(loginUrl('/dashboard/gracias'));
+
+// Pase internacional: MP vuelve con ?payment_id=…&status=…. Se confirma acá mismo contra MP, sin
+// esperar el webhook (que puede no estar suscripto a `payment`).
+const isPass = Astro.url.searchParams.has('pase');
+const paymentId = Astro.url.searchParams.get('payment_id') ?? '';
+const mpStatus = Astro.url.searchParams.get('status') ?? Astro.url.searchParams.get('collection_status');
+const confirmed = isPass && /^\d+$/.test(paymentId) ? await confirmPass(user, paymentId) : null;
+const passFailed =
+  isPass && (confirmed ? confirmed.status === 'rejected' || confirmed.status === 'cancelled' : mpStatus === 'rejected' || mpStatus === 'null');
 
 let me: Me | null = null;
 try {
@@ -17,20 +26,20 @@ try {
   console.error('No se pudo cargar /api/me', err);
 }
 
-// MP redirige acá apenas se paga, pero la suscripción se activa cuando llega el webhook
+// MP redirige acá apenas se paga, pero la suscripción mensual se activa cuando llega el webhook
 // (auth-y-pagos.md). Mientras tanto la página se refresca sola para no mostrar "pendiente" de más.
 const active = me?.subscription.status === 'active' && me.subscription.hasAccess;
-const providerName = Astro.url.searchParams.get('provider') === 'lemonsqueezy' ? 'Lemon Squeezy' : 'MercadoPago';
+const passEnd = me?.subscription.provider === 'mercadopago_pass' ? formatDate(me.subscription.currentPeriodEnd) : null;
 ---
 
 <Base title="Gracias — La Forja">
-  {!active && <meta slot="head" http-equiv="refresh" content="5" />}
+  {!active && !passFailed && <meta slot="head" http-equiv="refresh" content="5" />}
   <Nav />
   <main class="thanks container">
     <section class="thanks__card">
       {active ? (
         <>
-          <div class="eyebrow">Suscripción activa</div>
+          <div class="eyebrow">{passEnd ? `Acceso hasta el ${passEnd}` : 'Suscripción activa'}</div>
           <h1 class="thanks__title display">
             {me?.subscription.plan === 'basic'
               ? 'Listo. Ya sos Oficial.'
@@ -46,10 +55,22 @@ const providerName = Astro.url.searchParams.get('provider') === 'lemonsqueezy' ?
             <a href="/dashboard" class="btn btn--ghost">Mi cuenta</a>
           </div>
         </>
+      ) : passFailed ? (
+        <>
+          <div class="eyebrow">Pago no completado</div>
+          <h1 class="thanks__title display">MercadoPago no aprobó el pago.</h1>
+          <p class="thanks__text">
+            No se te cobró nada. Podés probar de nuevo con otra tarjeta.
+          </p>
+          <div class="thanks__ctas">
+            <a href="/suscripcion?region=intl#planes" class="btn btn--primary">Volver a los planes</a>
+            <a href="/dashboard" class="btn btn--ghost">Mi cuenta</a>
+          </div>
+        </>
       ) : (
         <>
           <div class="eyebrow">Confirmando el pago</div>
-          <h1 class="thanks__title display">¡Gracias! Estamos esperando a {providerName}.</h1>
+          <h1 class="thanks__title display">¡Gracias! Estamos esperando a MercadoPago.</h1>
           <p class="thanks__text">
             Suele tardar unos segundos. Esta página se actualiza sola; si en unos minutos no
             cambia, revisá el estado en tu cuenta.

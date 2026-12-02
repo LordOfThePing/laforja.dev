@@ -165,7 +165,7 @@ const plans = lesson.isLocked ? await loadPlanPricing(Astro.request, Astro.url) 
                 <a href={loginUrl(here)} class="btn btn--primary">Ingresar con Google</a>
                 {plans?.price('pro') && (
                   <p class="gate__alt">
-                    Maestro: {plans.price('pro')} {plans.currency} / mes, todos los cursos y herramientas.
+                    Maestro: {plans.price('pro')} {plans.per}, todos los cursos y herramientas.
                     <a href={plans.subscribeHref('pro')}>Ver el plan</a>
                   </p>
                 )}

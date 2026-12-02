@@ -27,15 +27,17 @@ export type ToolDetail =
 export type Quota = { monthKey: string; limit: number; used: number; remaining: number };
 
 export type Plan = 'basic' | 'pro';
-export type Provider = 'mercadopago' | 'lemonsqueezy';
+// lemonsqueezy solo aparece en cuentas viejas de test mode: ya no se cobra por ahí.
+export type Provider = 'mercadopago' | 'mercadopago_pass' | 'lemonsqueezy';
 export type Currency = 'ARS' | 'USD';
 
-export const PROVIDER_CURRENCY: Record<Provider, Currency> = { mercadopago: 'ARS', lemonsqueezy: 'USD' };
+export const PROVIDER_CURRENCY: Record<Provider, Currency> = { mercadopago: 'ARS', mercadopago_pass: 'USD', lemonsqueezy: 'USD' };
 
 // Montos en centavos. Se editan en el panel admin → Precios.
 export type Prices = {
   prices: Record<Plan, Record<Currency, number>>;
-  providers: Record<Provider, boolean>;
+  // USD = pase con pago único que dura esta cantidad de días (no se renueva solo).
+  passDays: number;
 };
 
 export type Me = {
@@ -523,7 +525,7 @@ export async function getPrices(): Promise<Prices | null> {
 
 export type SubscribeResult =
   | { ok: true; initPoint: string }
-  | { ok: false; reason: 'already_subscribed' | 'payment_provider_error' | 'invalid_plan' | 'provider_disabled' };
+  | { ok: false; reason: 'already_subscribed' | 'payment_provider_error' | 'invalid_plan' };
 
 export async function createSubscription(
   user: Session['user'],
@@ -541,8 +543,7 @@ export async function createSubscription(
       err instanceof ApiError &&
       (err.code === 'already_subscribed' ||
         err.code === 'payment_provider_error' ||
-        err.code === 'invalid_plan' ||
-        err.code === 'provider_disabled')
+        err.code === 'invalid_plan')
     ) {
       return { ok: false, reason: err.code };
     }
@@ -550,16 +551,34 @@ export async function createSubscription(
   }
 }
 
+export type PassConfirm = { status: string; result: string } | null;
+
+// La vuelta del checkout del pase: la API consulta el pago a MP y lo aplica si es de este usuario.
+export async function confirmPass(user: Session['user'], paymentId: string): Promise<PassConfirm> {
+  try {
+    return await call<{ status: string; result: string }>('/api/subscription/pass/confirm', user, {
+      method: 'POST',
+      json: { paymentId },
+    });
+  } catch (err) {
+    console.error('No se pudo confirmar el pase', err);
+    return null;
+  }
+}
+
 export type CancelResult =
   | { ok: true }
-  | { ok: false; reason: 'no_active_subscription' | 'payment_provider_error' };
+  | { ok: false; reason: 'no_active_subscription' | 'payment_provider_error' | 'one_time_payment' };
 
 export async function cancelSubscription(user: Session['user']): Promise<CancelResult> {
   try {
     await call('/api/subscription/cancel', user, { method: 'POST' });
     return { ok: true };
   } catch (err) {
-    if (err instanceof ApiError && (err.code === 'no_active_subscription' || err.code === 'payment_provider_error')) {
+    if (
+      err instanceof ApiError &&
+      (err.code === 'no_active_subscription' || err.code === 'payment_provider_error' || err.code === 'one_time_payment')
+    ) {
       return { ok: false, reason: err.code };
     }
     throw err;

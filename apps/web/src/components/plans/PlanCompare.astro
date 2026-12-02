@@ -27,7 +27,7 @@ const upgrading = current === 'basic';
       </span>
       {pricing.price(plan) && (
         <span class="compare__price">
-          {pricing.price(plan)} <span class="compare__per mono">{pricing.currency} / mes</span>
+          {pricing.price(plan)} <span class="compare__per mono">{pricing.per}</span>
         </span>
       )}
       <ul class="compare__feats">
