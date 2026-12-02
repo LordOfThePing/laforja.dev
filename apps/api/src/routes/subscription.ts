@@ -4,7 +4,7 @@ import { type AuthConfig, type AuthEnv, requireAuth } from '../auth.ts';
 import { users } from '../db/schema.ts';
 import { hasSubscriptionAccess } from '../lib/access.ts';
 import { type MercadoPago, MercadoPagoError, type Payment } from '../lib/mercadopago.ts';
-import { type UsdRate, applyPassPayment, createPassCheckout, parsePassReference } from '../lib/pass.ts';
+import { type UsdRate, applyPassPayment, createPassCheckout, parsePassReference, passEligibility } from '../lib/pass.ts';
 import { PROVIDER_CURRENCY, loadPrices } from '../lib/prices.ts';
 
 // Plan Oficial (basic): 3 desbloqueos/mes. Plan Maestro (pro): acceso ilimitado.
@@ -62,23 +62,20 @@ export function subscriptionRoutes({ auth, backUrl, passBackUrl, mp, usdRate }: 
     const body = (await c.req.json().catch(() => null)) as { plan?: unknown; provider?: unknown } | null;
     const plan = parsePlan(body?.plan);
     const provider = parseProvider(body?.provider);
-    const subscribed = user.subscriptionStatus === 'active' && hasSubscriptionAccess(user);
-    // Oficial → Maestro sí: se paga el Maestro y, cuando se activa, se baja el Oficial
-    // (lib/supersede.ts, lib/pass.ts). Un pase vigente además se puede renovar antes de que venza
-    // (suma los días). Cualquier otro cambio con un plan vigente se rechaza.
-    const upgrade = subscribed && user.subscriptionPlan === 'basic' && plan === 'pro';
-    const renewPass =
-      subscribed &&
-      provider === 'mercadopago_pass' &&
-      user.paymentProvider === 'mercadopago_pass' &&
-      user.subscriptionPlan === plan;
-    if (subscribed && !upgrade && !renewPass) return c.json({ error: 'already_subscribed' }, 409);
     if (!plan) return c.json({ error: 'invalid_plan' }, 400);
     if (!provider) return c.json({ error: 'invalid_provider' }, 400);
 
     const prices = await loadPrices(db);
 
     if (provider === 'mercadopago_pass') {
+      // Pase: solo sin plan vigente, para subir de Oficial a Maestro, o en los últimos días antes de
+      // que venza (lib/pass.ts). Nada de pagar meses por adelantado.
+      const eligibility = passEligibility(user, plan);
+      if (!eligibility.ok) {
+        return eligibility.reason === 'renewal_too_early'
+          ? c.json({ error: 'renewal_too_early', renewFrom: eligibility.renewFrom.toISOString() }, 409)
+          : c.json({ error: 'already_subscribed' }, 409);
+      }
       const checkout = await createPassCheckout(
         { mp, usdRate },
         {
@@ -97,6 +94,12 @@ export function subscriptionRoutes({ auth, backUrl, passBackUrl, mp, usdRate }: 
         charge: { currency: checkout.currency, amount: checkout.amount },
       });
     }
+
+    // Oficial → Maestro sí: se paga el Maestro y, cuando se activa, se baja el Oficial
+    // (lib/supersede.ts). Cualquier otro cambio con un plan vigente se rechaza.
+    const subscribed = user.subscriptionStatus === 'active' && hasSubscriptionAccess(user);
+    const upgrade = subscribed && user.subscriptionPlan === 'basic' && plan === 'pro';
+    if (subscribed && !upgrade) return c.json({ error: 'already_subscribed' }, 409);
 
     const preapproval = await mp.createPreapproval({
       reason: PLAN_REASONS[plan],

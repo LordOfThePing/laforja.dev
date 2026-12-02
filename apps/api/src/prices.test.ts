@@ -29,6 +29,7 @@ describe('GET /api/prices', () => {
     expect(await res.json()).toEqual({
       prices: { basic: { ARS: 699900, USD: 700 }, pro: { ARS: 1999900, USD: 2000 } },
       passDays: 30,
+      renewWindowDays: 5,
     });
   });
 });

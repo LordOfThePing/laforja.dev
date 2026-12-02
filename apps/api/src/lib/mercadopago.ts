@@ -67,6 +67,7 @@ export type Preference = { id: string; init_point: string };
 export interface MercadoPago {
   createPreference(input: CreatePreferenceInput): Promise<Preference>;
   getPayment(id: string): Promise<Payment>;
+  refundPayment(id: string): Promise<void>;
   createPreapproval(input: CreatePreapprovalInput): Promise<Preapproval & { init_point: string }>;
   getPreapproval(id: string): Promise<Preapproval>;
   cancelPreapproval(id: string): Promise<Preapproval>;
@@ -84,12 +85,13 @@ export class MercadoPagoError extends Error {
 }
 
 export function createMercadoPago(accessToken: string): MercadoPago {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function call<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
     const res = await fetch(`${MP_API}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
+        ...extra,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -124,6 +126,10 @@ export function createMercadoPago(accessToken: string): MercadoPago {
         payment_methods: { excluded_payment_types: [{ id: 'ticket' }, { id: 'atm' }], installments: 1 },
       }),
     getPayment: (id) => call('GET', `/v1/payments/${encodeURIComponent(id)}`),
+    // Reembolso total. La idempotency key fija evita un segundo reembolso si se reintenta.
+    refundPayment: async (id) => {
+      await call('POST', `/v1/payments/${encodeURIComponent(id)}/refunds`, {}, { 'X-Idempotency-Key': `refund-${id}` });
+    },
     getPreapproval: (id) => call('GET', `/preapproval/${encodeURIComponent(id)}`),
     cancelPreapproval: (id) =>
       call('PUT', `/preapproval/${encodeURIComponent(id)}`, { status: 'cancelled' }),

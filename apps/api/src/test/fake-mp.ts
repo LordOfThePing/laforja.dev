@@ -17,6 +17,7 @@ export class FakeMercadoPago implements MercadoPago {
   preferences: CreatePreferenceInput[] = [];
   // Como las cuentas de MP de Argentina: Checkout Pro rechaza USD con un 400.
   rejectUsd = false;
+  refunded: string[] = [];
   cancelled: string[] = [];
   failNext = false;
   failCancelNext = false;
@@ -63,6 +64,13 @@ export class FakeMercadoPago implements MercadoPago {
     const payment = this.payments.get(id);
     if (!payment) throw new MercadoPagoError(404, 'not found');
     return payment;
+  }
+
+  async refundPayment(id: string) {
+    this.guard();
+    const payment = await this.getPayment(id);
+    payment.status = 'refunded';
+    if (!this.refunded.includes(id)) this.refunded.push(id);
   }
 
   async getPreapproval(id: string) {

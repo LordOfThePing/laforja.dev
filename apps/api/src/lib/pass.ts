@@ -94,14 +94,71 @@ export async function createPassCheckout(
   return { initPoint: pref.init_point, preferenceId: pref.id, currency: 'ARS', amount };
 }
 
-export type PassResult = 'not_a_pass' | 'applied' | 'duplicate' | 'ignored';
+export type PassResult = 'not_a_pass' | 'applied' | 'duplicate' | 'ignored' | 'refunded';
+
+/**
+ * Un pase se puede volver a comprar recién en los últimos RENEW_WINDOW_DAYS días: así nadie paga
+ * meses por adelantado (como mucho queda cubierto PASS_DAYS + RENEW_WINDOW_DAYS hacia adelante).
+ * Si vence sin otro pago, el usuario vuelve a Aprendiz solo (hasSubscriptionAccess da false).
+ */
+export const RENEW_WINDOW_DAYS = 5;
+
+type PassUser = Pick<
+  typeof users.$inferSelect,
+  'subscriptionStatus' | 'subscriptionPlan' | 'paymentProvider' | 'subscriptionId' | 'currentPeriodEnd'
+>;
+
+export type PassEligibility =
+  | { ok: true; start: 'now' | 'period_end'; cancelPreapproval: string | null }
+  | { ok: false; reason: 'renewal_too_early'; renewFrom: Date }
+  | { ok: false; reason: 'already_subscribed' };
+
+function isRecurring(user: PassUser, now: Date): boolean {
+  return (
+    user.paymentProvider !== 'mercadopago_pass' &&
+    user.paymentProvider !== 'lemonsqueezy' &&
+    user.subscriptionId !== null &&
+    (user.subscriptionStatus === 'paused' || (user.subscriptionStatus === 'active' && hasSubscriptionAccess(user, now)))
+  );
+}
+
+export function renewFrom(periodEnd: Date): Date {
+  return new Date(periodEnd.getTime() - RENEW_WINDOW_DAYS * DAY_MS);
+}
+
+/**
+ * Las mismas reglas deciden si se puede abrir el checkout (/create) y si un pago que llega se aplica
+ * (applyPassPayment): un checkout viejo o abierto dos veces no puede estirar el acceso.
+ */
+export function passEligibility(user: PassUser, plan: Plan, now: Date = new Date()): PassEligibility {
+  const upgrade = user.subscriptionPlan === 'basic' && plan === 'pro';
+  if (isRecurring(user, now)) {
+    // Oficial mensual → pase Maestro: se baja la preapproval para no cobrar los dos.
+    return upgrade
+      ? { ok: true, start: 'now', cancelPreapproval: user.subscriptionId }
+      : { ok: false, reason: 'already_subscribed' };
+  }
+  if (!hasSubscriptionAccess(user, now) || !user.currentPeriodEnd) {
+    return { ok: true, start: 'now', cancelPreapproval: null };
+  }
+  if (upgrade) return { ok: true, start: 'now', cancelPreapproval: null };
+  if (user.subscriptionPlan !== plan) return { ok: false, reason: 'already_subscribed' };
+  const from = renewFrom(user.currentPeriodEnd);
+  if (now < from) return { ok: false, reason: 'renewal_too_early', renewFrom: from };
+  return { ok: true, start: 'period_end', cancelPreapproval: null };
+}
 
 const REVERSED = new Set(['refunded', 'charged_back']);
+
+class Rejected extends Error {}
 
 /**
  * Aplica un pago de pase (lo llaman el webhook `payment` y la vuelta del checkout, en cualquier
  * orden). Idempotente por pago + estado: el evento se registra en la misma transacción que el
  * update, así el pago no se suma dos veces aunque MP mande varias notificaciones.
+ *
+ * Un pago aprobado que las reglas no permiten (dos checkouts pagados, uno viejo pagado tarde) se
+ * reembolsa entero: nunca queda plata cobrada sin acceso a cambio, ni acceso de más.
  */
 export async function applyPassPayment(db: Db, mp: MercadoPago, payment: Payment): Promise<PassResult> {
   const ref = parsePassReference(payment.external_reference);
@@ -125,44 +182,42 @@ export async function applyPassPayment(db: Db, mp: MercadoPago, payment: Payment
   const [user] = await db.select().from(users).where(eq(users.id, ref.userId));
   if (!user) return 'ignored';
 
-  // Un suscriptor de MP en ARS que paga un pase Maestro estando en Oficial: se baja la preapproval
-  // antes de escribir (si MP falla, el webhook responde 502 y se reintenta). Cualquier otro pase
-  // sobre una suscripción recurrente vigente se registra y no pisa nada.
-  const recurring =
-    user.paymentProvider !== 'mercadopago_pass' &&
-    user.paymentProvider !== 'lemonsqueezy' &&
-    (user.subscriptionStatus === 'active' || user.subscriptionStatus === 'paused') &&
-    user.subscriptionId !== null &&
-    (user.subscriptionStatus === 'paused' || hasSubscriptionAccess(user));
-  if (recurring) {
-    if (!(user.subscriptionPlan === 'basic' && ref.plan === 'pro')) {
-      console.warn(`pase ${paymentId}: el usuario ${user.id} ya tiene una suscripción recurrente, no se aplica`);
-      return record(db, ref.userId, paymentId, payment, async () => 'ignored');
-    }
-    await cancelSuperseded({ provider: 'mercadopago', id: user.subscriptionId! }, { mp });
-  }
+  // La baja de la preapproval va antes de escribir: si MP falla, el webhook responde 502 y se reintenta.
+  const pre = passEligibility(user, ref.plan);
+  const dropped = pre.ok && pre.cancelPreapproval ? pre.cancelPreapproval : null;
+  if (dropped) await cancelSuperseded({ provider: 'mercadopago', id: dropped }, { mp });
 
-  return record(db, ref.userId, paymentId, payment, async (tx) => {
-    const [current] = await tx.select().from(users).where(eq(users.id, ref.userId));
-    if (!current) return 'ignored';
-    const now = new Date();
-    const activePass = current.paymentProvider === 'mercadopago_pass' && hasSubscriptionAccess(current, now);
-    if (activePass && current.subscriptionPlan === 'pro' && ref.plan === 'basic') return 'ignored';
-    // Renovar antes de que venza suma los días; pasar de Oficial a Maestro arranca de cero.
-    const extend = activePass && current.subscriptionPlan === ref.plan && current.currentPeriodEnd;
-    const start = extend ? current.currentPeriodEnd!.getTime() : now.getTime();
-    await tx
-      .update(users)
-      .set({
-        subscriptionStatus: 'active',
-        subscriptionPlan: ref.plan,
-        paymentProvider: 'mercadopago_pass',
-        subscriptionId: paymentId,
-        currentPeriodEnd: new Date(start + PASS_DAYS * DAY_MS),
-      })
-      .where(eq(users.id, ref.userId));
-    return 'applied';
-  });
+  try {
+    return await record(db, ref.userId, paymentId, payment, async (tx) => {
+      // FOR UPDATE: dos pagos procesados a la vez no pueden pasar los dos el control de la ventana.
+      const [current] = await tx.select().from(users).where(eq(users.id, ref.userId)).for('update');
+      if (!current) return 'ignored';
+      const now = new Date();
+      // La preapproval que se acaba de bajar ya no cuenta como suscripción vigente.
+      const state = dropped && current.subscriptionId === dropped ? { ...current, subscriptionStatus: 'cancelled' as const } : current;
+      const decision = passEligibility(state, ref.plan, now);
+      if (!decision.ok) throw new Rejected(decision.reason);
+      const start = decision.start === 'period_end' && current.currentPeriodEnd ? current.currentPeriodEnd : now;
+      await tx
+        .update(users)
+        .set({
+          subscriptionStatus: 'active',
+          subscriptionPlan: ref.plan,
+          paymentProvider: 'mercadopago_pass',
+          subscriptionId: paymentId,
+          currentPeriodEnd: new Date(start.getTime() + PASS_DAYS * DAY_MS),
+        })
+        .where(eq(users.id, ref.userId));
+      return 'applied';
+    });
+  } catch (err) {
+    if (!(err instanceof Rejected)) throw err;
+    // El evento se registra recién después del reembolso: si MP falla, el reintento lo vuelve a pedir.
+    console.warn(`pase ${paymentId}: no corresponde (${err.message}), se reembolsa`);
+    await mp.refundPayment(paymentId);
+    await record(db, ref.userId, paymentId, payment, async () => 'refunded');
+    return 'refunded';
+  }
 }
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];

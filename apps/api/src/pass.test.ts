@@ -5,7 +5,7 @@ import type { Db } from './db/client.ts';
 import { users } from './db/schema.ts';
 import { buildManifest, signManifest } from './lib/mp-signature.ts';
 import type { Payment, PaymentStatus } from './lib/mercadopago.ts';
-import { PASS_DAYS, parsePassReference, passReference, resetPassCurrencyCache } from './lib/pass.ts';
+import { PASS_DAYS, RENEW_WINDOW_DAYS, parsePassReference, passReference, resetPassCurrencyCache } from './lib/pass.ts';
 import { reconcileSubscriptions } from './reconcile.ts';
 import type { FakeMercadoPago } from './test/fake-mp.ts';
 import { TEST_MP_WEBHOOK_SECRET, TEST_USD_RATE, createTestApp, makeToken } from './test/setup.ts';
@@ -161,14 +161,68 @@ describe('webhook payment', () => {
     expect((await getUser(id)).subscriptionStatus).toBe('none');
   });
 
-  test('renovar antes de que venza suma los días; pasar a Maestro arranca de cero', async () => {
+  test('renovar antes de los últimos 5 días: 409 con la fecha desde la que se puede', async () => {
     const { token, id } = await newUser();
     await webhook(String(pay(id, 'basic').id));
 
+    const res = await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago_pass' });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string; renewFrom: string };
+    expect(body.error).toBe('renewal_too_early');
+    expect(daysFromNow(new Date(body.renewFrom))).toBe(PASS_DAYS - RENEW_WINDOW_DAYS);
+  });
+
+  test('un pago que llega antes de la ventana (checkout abierto dos veces): se reembolsa y no suma días', async () => {
+    const { id } = await newUser();
+    await webhook(String(pay(id, 'basic').id));
+    const extra = pay(id, 'basic');
+    expect(await (await webhook(String(extra.id))).json()).toEqual({ status: 'processed', result: 'refunded' });
+    expect(mp.refunded).toContain(String(extra.id));
+    expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(PASS_DAYS);
+
+    // La notificación del reembolso que manda MP después no corta el pase vigente.
+    await webhook(String(extra.id));
+    expect((await getUser(id)).subscriptionStatus).toBe('active');
+  });
+
+  test('en los últimos días: renovar suma 30 días al vencimiento, y un segundo pago se reembolsa', async () => {
+    const { token, id } = await newUser();
+    await webhook(String(pay(id, 'basic').id));
+    await db
+      .update(users)
+      .set({ currentPeriodEnd: new Date(Date.now() + 3 * DAY_MS) })
+      .where(eq(users.id, id));
+
     expect((await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago_pass' })).status).toBe(200);
     await webhook(String(pay(id, 'basic').id));
-    expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(2 * PASS_DAYS);
+    expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(3 + PASS_DAYS);
 
+    const second = pay(id, 'basic');
+    expect(await (await webhook(String(second.id))).json()).toMatchObject({ result: 'refunded' });
+    expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(3 + PASS_DAYS);
+  });
+
+  test('vencido sin renovar: vuelve a Aprendiz y puede comprar de nuevo desde hoy', async () => {
+    const { token, id } = await newUser();
+    await webhook(String(pay(id, 'pro').id));
+    await db
+      .update(users)
+      .set({ currentPeriodEnd: new Date(Date.now() - DAY_MS) })
+      .where(eq(users.id, id));
+
+    const me = (await (await app.request('/api/me', { headers: { Authorization: `Bearer ${token}` } })).json()) as {
+      subscription: { hasAccess: boolean };
+    };
+    expect(me.subscription.hasAccess).toBe(false);
+
+    expect((await post('/api/subscription/create', token, { plan: 'pro', provider: 'mercadopago_pass' })).status).toBe(200);
+    await webhook(String(pay(id, 'pro').id));
+    expect(daysFromNow((await getUser(id)).currentPeriodEnd)).toBe(PASS_DAYS);
+  });
+
+  test('pasar de Oficial a Maestro con el pase vigente: se puede y arranca de cero', async () => {
+    const { token, id } = await newUser();
+    await webhook(String(pay(id, 'basic').id));
     expect((await post('/api/subscription/create', token, { plan: 'pro', provider: 'mercadopago_pass' })).status).toBe(200);
     await webhook(String(pay(id, 'pro').id));
     const user = await getUser(id);
@@ -176,13 +230,15 @@ describe('webhook payment', () => {
     expect(daysFromNow(user.currentPeriodEnd)).toBe(PASS_DAYS);
   });
 
-  test('con un pase Maestro vigente: no se puede comprar Oficial, y un pago tardío de Oficial no lo pisa', async () => {
+  test('con un pase Maestro vigente: no se puede comprar Oficial, y un pago tardío de Oficial se reembolsa', async () => {
     const { token, id } = await newUser();
     await webhook(String(pay(id, 'pro').id));
     const res = await post('/api/subscription/create', token, { plan: 'basic', provider: 'mercadopago_pass' });
     expect(res.status).toBe(409);
 
-    await webhook(String(pay(id, 'basic').id));
+    const late = pay(id, 'basic');
+    await webhook(String(late.id));
+    expect(mp.refunded).toContain(String(late.id));
     expect((await getUser(id)).subscriptionPlan).toBe('pro');
   });
 
