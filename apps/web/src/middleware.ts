@@ -1,6 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 import { trackPageview } from './lib/analytics';
-import { REGION_COOKIE, parseRegion } from './lib/pricing';
+import { CURRENCY_COOKIE, PERIOD_COOKIE, parseCurrency, parsePeriod } from './lib/pricing';
 
 // El grueso de la CSP lo arma Astro con los hashes de cada página (experimental.csp en
 // astro.config.mjs); acá solo se le suma frame-ancestors, que Astro no deja configurar.
@@ -16,11 +16,12 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 export const onRequest = defineMiddleware(async (context, next) => {
-  // Elegir ARS o USD en un toggle (?region=) queda recordado para el resto del sitio.
-  const chosen = parseRegion(context.url.searchParams.get('region'));
-  if (chosen) {
-    context.cookies.set(REGION_COOKIE, chosen, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', httpOnly: true, secure: context.url.protocol === 'https:' });
-  }
+  // Lo que se elige en los toggles de 1 mes / 1 año y pesos / dólares queda recordado en todo el sitio.
+  const remember = { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' as const, httpOnly: true, secure: context.url.protocol === 'https:' };
+  const period = context.url.searchParams.get('periodo');
+  if (parsePeriod(period)) context.cookies.set(PERIOD_COOKIE, period!, remember);
+  const currency = context.url.searchParams.get('moneda');
+  if (parseCurrency(currency)) context.cookies.set(CURRENCY_COOKIE, currency!, remember);
   const original = await next();
   trackPageview(context, original);
   // Auth.js devuelve Response.redirect(...) con headers immutable; sin esto el .set() de abajo tira

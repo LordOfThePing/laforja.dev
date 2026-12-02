@@ -290,7 +290,7 @@ const commentErrors: Record<CommentNotice, string> = {
                 ) : (
                   <p class="comments__hint">
                     {user ? (
-                      <>Comentar es para suscriptores. <a href="/suscripcion">Suscribite</a> para sumarte a la conversación.</>
+                      <>Comentar es del plan Maestro. <a href="/suscripcion?plan=pro#planes">Ver planes</a> para sumarte a la conversación.</>
                     ) : (
                       <><a href={loginUrl(Astro.url.pathname)}>Ingresá</a> con tu suscripción para comentar.</>
                     )}

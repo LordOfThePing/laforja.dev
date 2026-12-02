@@ -1,6 +1,6 @@
 ---
 import Admin from '~/layouts/Admin.astro';
-import { errorMessage, getAdminPrices, mutate, pricesFromForm, requireAdmin } from '~/lib/admin';
+import { PRICE_OFFERS, errorMessage, getAdminPrices, mutate, pricesFromForm, requireAdmin } from '~/lib/admin';
 import { formatPrice } from '~/lib/pricing';
 
 const auth = await requireAdmin(Astro);
@@ -23,17 +23,16 @@ const plans = [
   { id: 'basic', label: 'Oficial', detail: '3 desbloqueos por mes' },
   { id: 'pro', label: 'Maestro', detail: 'Acceso ilimitado' },
 ] as const;
-const currencies = [
-  { id: 'ARS', label: 'ARS', provider: 'suscripción mensual (Argentina)', step: '1', per: '/ mes' },
-  { id: 'USD', label: 'USD', provider: 'pago único de 30 días (internacional)', step: '0.01', per: '/ 30 días' },
-] as const;
+const offerLabel = { month: '1 mes', year: '1 año' } as const;
+const amountOf = (plan: 'basic' | 'pro', period: 'month' | 'year', currency: 'ARS' | 'USD') =>
+  (prices[plan][period] as Partial<Record<'ARS' | 'USD', number>>)[currency] ?? 0;
 ---
 
 <Admin title="Precios">
   <h1>Precios</h1>
   <p class="dim lede">
-    Monto mensual de cada plan. Aplica a las suscripciones nuevas: las que ya están activas siguen
-    cobrando el monto con el que se dieron de alta.
+    Pago único por plan: 1 mes en pesos, o 1 año en pesos o dólares. Aplica a las compras nuevas.
+    El “meses gratis” del año se calcula solo, comparando el año con 12 meses en pesos.
   </p>
 
   {flash && <p class="admin-notice admin-notice--ok" role="status">Precios guardados.</p>}
@@ -44,19 +43,19 @@ const currencies = [
       <fieldset class="plan">
         <legend class="plan__name">{plan.label} <span class="dim">— {plan.detail}</span></legend>
         <div class="admin-form__row">
-          {currencies.map((cur) => (
+          {PRICE_OFFERS.map(({ period, currency }) => (
             <label class="field">
-              <span>{cur.label} <span class="dim">· {cur.provider}</span></span>
+              <span>{offerLabel[period]} <span class="dim">· {currency}</span></span>
               <input
-                name={`${plan.id}_${cur.id}`}
+                name={`${plan.id}_${period}_${currency}`}
                 type="number"
                 inputmode="decimal"
-                min={cur.step}
-                step={cur.step}
+                min={currency === 'USD' ? '0.01' : '1'}
+                step={currency === 'USD' ? '0.01' : '1'}
                 required
-                value={prices[plan.id][cur.id] / 100}
+                value={amountOf(plan.id, period, currency) / 100}
               />
-              <small class="dim mono">Hoy: {formatPrice(prices[plan.id][cur.id], cur.id)} {cur.per}</small>
+              <small class="dim mono">Hoy: {formatPrice(amountOf(plan.id, period, currency), currency)} · {offerLabel[period]}</small>
             </label>
           ))}
         </div>

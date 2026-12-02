@@ -1,6 +1,9 @@
-import { type Currency, type Prices, type Provider, PROVIDER_CURRENCY } from './api';
+import type { Currency, Period, Plan, Prices, Provider } from './api';
 
-export type Region = 'ar' | 'intl';
+export type { Period };
+
+// Lo que el usuario eligió pagar: 1 mes (siempre en pesos) o 1 año (en pesos o en dólares).
+export type Billing = { period: Period; currency: Currency };
 
 const PREFIX: Record<Currency, string> = { ARS: '$', USD: 'US$' };
 const whole = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
@@ -12,58 +15,85 @@ export function formatPrice(amount: number, currency: Currency): string {
   return `${PREFIX[currency]}${format.format(amount / 100)}`;
 }
 
-// La moneda la elige el usuario: ?region= (el toggle) y, después, la cookie que deja el middleware.
-// El país de Cloudflare (CF-IPCountry) solo decide la primera vista. Sin nada (local) es ARS.
-export const REGION_COOKIE = 'lf_moneda';
+// ?periodo=mes|anio&moneda=ars|usd (los toggles) y, después, las cookies que deja el middleware.
+export const PERIOD_COOKIE = 'lf_periodo';
+export const CURRENCY_COOKIE = 'lf_moneda';
 
-export function parseRegion(value: string | null | undefined): Region | null {
-  return value === 'ar' || value === 'intl' ? value : null;
+export function parsePeriod(value: string | null | undefined): Period | null {
+  return value === 'mes' ? 'month' : value === 'anio' ? 'year' : null;
 }
 
-function cookieRegion(request: Request): Region | null {
-  const match = /(?:^|;\s*)lf_moneda=([^;]+)/.exec(request.headers.get('cookie') ?? '');
-  return parseRegion(match?.[1]);
+export function parseCurrency(value: string | null | undefined): Currency | null {
+  return value === 'ars' ? 'ARS' : value === 'usd' ? 'USD' : null;
 }
 
-export function resolveRegion(request: Request, url: URL): Region {
-  const chosen = parseRegion(url.searchParams.get('region')) ?? cookieRegion(request);
-  if (chosen) return chosen;
+function cookie(request: Request, name: string): string | null {
+  const match = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(request.headers.get('cookie') ?? '');
+  return match?.[1] ?? null;
+}
+
+// El mes solo se vende en pesos: elegir dólares tiene sentido únicamente para el año.
+export function normalizeBilling(period: Period, currency: Currency): Billing {
+  return period === 'month' ? { period, currency: 'ARS' } : { period, currency };
+}
+
+// Elige el usuario; el país de Cloudflare (CF-IPCountry) solo decide la primera vista: desde afuera
+// arranca en 1 año en dólares, en Argentina (o en local) en 1 mes en pesos.
+export function resolveBilling(request: Request, url: URL): Billing {
   const country = request.headers.get('cf-ipcountry');
-  return country && country !== 'AR' && country !== 'XX' ? 'intl' : 'ar';
+  const abroad = Boolean(country && country !== 'AR' && country !== 'XX');
+  const period =
+    parsePeriod(url.searchParams.get('periodo')) ??
+    parsePeriod(cookie(request, PERIOD_COOKIE)) ??
+    (abroad ? 'year' : 'month');
+  const currency =
+    parseCurrency(url.searchParams.get('moneda')) ??
+    parseCurrency(cookie(request, CURRENCY_COOKIE)) ??
+    (abroad ? 'USD' : 'ARS');
+  return normalizeBilling(period, currency);
 }
 
-// Argentina: suscripción mensual en ARS. Resto del mundo: pase de 30 días en USD, pago único.
-export const REGION_PROVIDER: Record<Region, Exclude<Provider, 'lemonsqueezy'>> = {
-  ar: 'mercadopago',
-  intl: 'mercadopago_pass',
-};
-
-export function regionCurrency(region: Region): Currency {
-  return PROVIDER_CURRENCY[REGION_PROVIDER[region]];
+export function billingQuery(billing: Billing): string {
+  return billing.period === 'month' ? 'periodo=mes' : `periodo=anio&moneda=${billing.currency.toLowerCase()}`;
 }
 
-export function passDays(prices: Prices | null): number {
-  return prices?.passDays ?? 30;
+export const PERIOD_LABEL: Record<Period, string> = { month: '1 mes', year: '1 año' };
+
+// Lo que va al lado del monto: "ARS · 1 mes" o "USD · 1 año".
+export function billingPer(billing: Billing): string {
+  return `${billing.currency} · ${PERIOD_LABEL[billing.period]}`;
+}
+
+export function billingAmount(prices: Prices | null, plan: Plan, billing: Billing): number | null {
+  if (!prices) return null;
+  const byPeriod = prices.prices[plan][billing.period] as Partial<Record<Currency, number>>;
+  return byPeriod[billing.currency] ?? null;
+}
+
+export function billingPrice(prices: Prices | null, plan: Plan, billing: Billing): string | null {
+  const amount = billingAmount(prices, plan, billing);
+  return amount === null ? null : formatPrice(amount, billing.currency);
+}
+
+// Cuántos meses regala el año frente a 12 meses en pesos (sale de los precios del panel).
+export function freeMonths(prices: Prices | null): number {
+  if (!prices) return 0;
+  const { month, year } = prices.prices.basic;
+  return Math.max(0, Math.round(12 - year.ARS / month.ARS));
+}
+
+export function periodDays(prices: Prices | null, period: Period): number {
+  return prices?.periodDays[period] ?? (period === 'year' ? 365 : 30);
 }
 
 export function renewWindowDays(prices: Prices | null): number {
   return prices?.renewWindowDays ?? 5;
 }
 
-// Desde cuándo se puede volver a comprar un pase que vence en `periodEnd`.
+// Desde cuándo se puede volver a comprar un plan que vence en `periodEnd`.
 export function renewFrom(periodEnd: string | null, prices: Prices | null): Date | null {
   if (!periodEnd) return null;
   return new Date(new Date(periodEnd).getTime() - renewWindowDays(prices) * 24 * 60 * 60 * 1000);
-}
-
-export const REGION_LABEL: Record<Region, { name: string; detail: string }> = {
-  ar: { name: 'Pesos (ARS)', detail: 'suscripción mensual' },
-  intl: { name: 'Dólares (USD)', detail: 'pago único por 30 días' },
-};
-
-// Lo que va al lado del monto: "ARS / mes" o "USD / 30 días".
-export function pricePer(region: Region, prices: Prices | null): string {
-  return region === 'ar' ? 'ARS / mes' : `USD / ${passDays(prices)} días`;
 }
 
 export const PROVIDER_LABEL: Record<Provider, string> = {

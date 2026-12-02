@@ -39,7 +39,7 @@ const passEnd = me?.subscription.provider === 'mercadopago_pass' ? formatDate(me
     <section class="thanks__card">
       {active ? (
         <>
-          <div class="eyebrow">{passEnd ? `Acceso hasta el ${passEnd}` : 'Suscripción activa'}</div>
+          <div class="eyebrow">{passEnd ? `Acceso hasta el ${passEnd}` : 'Plan activo'}</div>
           <h1 class="thanks__title display">
             {me?.subscription.plan === 'basic'
               ? 'Listo. Ya sos Oficial.'
@@ -63,7 +63,7 @@ const passEnd = me?.subscription.provider === 'mercadopago_pass' ? formatDate(me
             No se te cobró nada. Podés probar de nuevo con otra tarjeta.
           </p>
           <div class="thanks__ctas">
-            <a href="/suscripcion?region=intl#planes" class="btn btn--primary">Volver a los planes</a>
+            <a href="/suscripcion#planes" class="btn btn--primary">Volver a los planes</a>
             <a href="/dashboard" class="btn btn--ghost">Mi cuenta</a>
           </div>
         </>

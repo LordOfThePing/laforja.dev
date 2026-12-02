@@ -1,0 +1,94 @@
+---
+// Elección de pago: 1 mes (en pesos) o 1 año (en pesos o dólares). No hay suscripción mensual.
+import type { Prices } from '~/lib/api';
+import { type Billing, PERIOD_LABEL, freeMonths } from '~/lib/pricing';
+
+type Props = {
+  billing: Billing;
+  pricing: Prices | null;
+  // Página y ancla a la que vuelven los links, más parámetros extra (por ejemplo plan=pro).
+  path: string;
+  hash: string;
+  extra?: string;
+};
+
+const { billing, pricing, path, hash, extra } = Astro.props;
+const free = freeMonths(pricing);
+const href = (query: string) => `${path}?${query}${extra ? `&${extra}` : ''}#${hash}`;
+---
+
+<div class="billing">
+  <nav class="seg" aria-label="Período">
+    <a href={href('periodo=mes')} class:list={['seg__opt', { 'seg__opt--on': billing.period === 'month' }]} aria-current={billing.period === 'month' ? 'true' : undefined}>
+      {PERIOD_LABEL.month}
+    </a>
+    <a href={href('periodo=anio')} class:list={['seg__opt', { 'seg__opt--on': billing.period === 'year' }]} aria-current={billing.period === 'year' ? 'true' : undefined}>
+      {PERIOD_LABEL.year}
+      {free > 0 && <span class="seg__badge">{free === 1 ? '1 mes gratis' : `${free} meses gratis`}</span>}
+    </a>
+  </nav>
+
+  {billing.period === 'year' && (
+    <nav class="seg seg--small" aria-label="Moneda">
+      <a href={href('periodo=anio&moneda=ars')} class:list={['seg__opt', { 'seg__opt--on': billing.currency === 'ARS' }]} aria-current={billing.currency === 'ARS' ? 'true' : undefined}>
+        Pesos (ARS)
+      </a>
+      <a href={href('periodo=anio&moneda=usd')} class:list={['seg__opt', { 'seg__opt--on': billing.currency === 'USD' }]} aria-current={billing.currency === 'USD' ? 'true' : undefined}>
+        Dólares (USD)
+      </a>
+    </nav>
+  )}
+
+  <p class="billing__note">
+    Un solo pago por {PERIOD_LABEL[billing.period]} con MercadoPago: tarjeta, débito o dinero en cuenta.
+    Al vencer lo pagás de nuevo si querés seguir; si no, volvés al plan gratis.
+  </p>
+</div>
+
+<style>
+  .billing {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin: 0 auto 28px;
+    text-align: center;
+  }
+  .seg {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--bg-elev);
+  }
+  .seg__opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 18px;
+    border-radius: 999px;
+    color: var(--ink-dim);
+    font-size: 14.5px;
+    text-decoration: none;
+  }
+  .seg__opt:hover { color: var(--ink); }
+  .seg__opt--on {
+    background: var(--bg-elev-2);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px rgba(255,176,103,0.35);
+  }
+  .seg__badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(255,176,103,0.14);
+    color: var(--ember-300);
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .seg--small .seg__opt { padding: 6px 14px; font-size: 13px; }
+  .billing__note { max-width: 56ch; color: var(--ink-mute); font-size: 13.5px; }
+</style>

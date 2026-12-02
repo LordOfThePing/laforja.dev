@@ -239,7 +239,14 @@ export type AdminNewsletter = {
 
 export const getNewsletterAdmin = (user: User) => call<AdminNewsletter>('/api/admin/newsletter', user);
 
-export type AdminPrices = Record<'basic' | 'pro', Record<'ARS' | 'USD', number>>;
+export type AdminPrices = Record<'basic' | 'pro', { month: { ARS: number }; year: { ARS: number; USD: number } }>;
+
+// Lo que se vende (igual que OFFERS en la API): 1 mes en pesos, 1 año en pesos o dólares.
+export const PRICE_OFFERS = [
+  { period: 'month', currency: 'ARS' },
+  { period: 'year', currency: 'ARS' },
+  { period: 'year', currency: 'USD' },
+] as const;
 
 export const getAdminPrices = (user: User) => call<{ prices: AdminPrices }>('/api/admin/prices', user);
 
@@ -247,9 +254,9 @@ export const getAdminPrices = (user: User) => call<{ prices: AdminPrices }>('/ap
 export function pricesFromForm(form: FormData) {
   const prices = [];
   for (const plan of ['basic', 'pro'] as const) {
-    for (const currency of ['ARS', 'USD'] as const) {
-      const raw = str(form, `${plan}_${currency}`).replace(',', '.');
-      prices.push({ plan, currency, amount: raw === '' ? Number.NaN : Math.round(Number(raw) * 100) });
+    for (const { period, currency } of PRICE_OFFERS) {
+      const raw = str(form, `${plan}_${period}_${currency}`).replace(',', '.');
+      prices.push({ plan, period, currency, amount: raw === '' ? Number.NaN : Math.round(Number(raw) * 100) });
     }
   }
   return { prices };

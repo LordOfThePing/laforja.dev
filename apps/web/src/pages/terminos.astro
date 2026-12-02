@@ -9,14 +9,14 @@ const pricing = await getPrices();
 // Los montos salen del panel admin; sin API se muestra el texto genérico para no publicar un precio viejo.
 const priceText = (plan: Plan) =>
   pricing
-    ? `${formatPrice(pricing.prices[plan].ARS, 'ARS')} ARS por mes` +
-      ` (o ${formatPrice(pricing.prices[plan].USD, 'USD')} USD por ${pricing.passDays} días si pagás desde fuera de Argentina)`
+    ? `${formatPrice(pricing.prices[plan].month.ARS, 'ARS')} por 1 mes, o ` +
+      `${formatPrice(pricing.prices[plan].year.ARS, 'ARS')} (o ${formatPrice(pricing.prices[plan].year.USD, 'USD')}) por 1 año`
     : 'el precio publicado en /suscripcion';
 ---
 
 <Legal
   title="Términos y condiciones"
-  description="Condiciones de uso de La Forja: cuenta, cupo gratuito, suscripción y pago único con MercadoPago, cancelación y arrepentimiento."
+  description="Condiciones de uso de La Forja: cuenta, cupo gratuito, planes de 1 mes o 1 año con pago único por MercadoPago, vencimiento y arrepentimiento."
   updated={LEGAL_UPDATED}
 >
   <h2>1. Quiénes somos</h2>
@@ -62,39 +62,46 @@ const priceText = (plan: Plan) =>
       incluidos, y da <strong>acceso ilimitado</strong> a toda la biblioteca mientras esté vigente.
     </li>
     <li>
-      Todos los pagos se procesan con <strong>MercadoPago</strong>. Elegís la moneda. En pesos, el cobro
-      es recurrente y automático todos los meses. En dólares es un
-      <strong>pago único</strong> con tarjeta que da {pricing?.passDays ?? 30} días de acceso al plan y
-      no se renueva solo. Se puede renovar recién en los últimos {pricing?.renewWindowDays ?? 5} días antes de que venza (el período nuevo arranca cuando termina el actual); si no se renueva, la cuenta vuelve al plan gratuito. Si
-      MercadoPago cobra ese pago en pesos, el monto es el equivalente al dólar oficial del día y tu
-      banco hace la conversión. Nosotros no vemos ni guardamos los datos de tu tarjeta: los procesa
-      MercadoPago bajo sus propias condiciones.
+      Los planes se pagan con un <strong>pago único</strong> por <strong>MercadoPago</strong>, por
+      1 mes ({pricing?.periodDays.month ?? 30} días, en pesos) o por 1 año ({pricing?.periodDays.year ?? 365} días, en pesos o en
+      dólares). <strong>No hay cobros automáticos</strong>: al vencer, el plan se vuelve a pagar si
+      querés seguir; si no, la cuenta vuelve al plan gratuito.
     </li>
     <li>
-      Si un cobro es rechazado, el acceso ilimitado se suspende hasta que se regularice el pago.
-      Contemplamos unos días de gracia alrededor de la fecha de renovación.
+      Se puede renovar recién en los últimos {pricing?.renewWindowDays ?? 5} días antes del
+      vencimiento; el período nuevo arranca cuando termina el actual. No se cobra por adelantado:
+      si por error se acredita un pago que no corresponde, se reintegra completo.
     </li>
     <li>
-      Podemos cambiar el precio. Si lo hacemos, te avisamos por email con al menos 30 días de
-      anticipación, y podés cancelar antes de que aplique.
+      Si pagás en dólares y MercadoPago cobra ese pago en pesos, el monto es el equivalente al dólar
+      oficial del día y tu banco hace la conversión. Nosotros no vemos ni guardamos los datos de tu
+      tarjeta: los procesa MercadoPago bajo sus propias condiciones.
+    </li>
+    <li>
+      Podemos cambiar el precio. Un cambio nunca afecta un período que ya pagaste: aplica a las
+      compras siguientes.
+    </li>
+    <li>
+      Las suscripciones mensuales contratadas antes de este cambio siguen cobrándose hasta que las
+      canceles desde <a href="/dashboard">tu cuenta</a>; al cancelar mantenés el acceso hasta el
+      final del período pago.
     </li>
   </ul>
 
-  <h2>5. Cancelación</h2>
+  <h2>5. Vencimiento</h2>
   <p>
-    Podés cancelar cuando quieras desde <a href="/dashboard">tu cuenta</a>, con el mismo botón y
-    la misma facilidad con que te suscribiste. Al cancelar no se hacen más cobros y mantenés el
-    acceso hasta el final del período que ya pagaste. No hay permanencia mínima ni cargos por
+    Como no hay débitos automáticos, no hace falta cancelar nada: el plan dura el período que
+    pagaste y después la cuenta vuelve al plan gratuito. No hay permanencia mínima ni cargos por
     baja.
   </p>
 
   <h2>6. Derecho de arrepentimiento</h2>
   <p>
     Según el artículo 34 de la Ley 24.240 de Defensa del Consumidor, podés revocar la contratación
-    dentro de los <strong>10 días corridos</strong> desde que te suscribiste, sin dar motivos y
-    sin costo. Para hacerlo, escribinos a <a href={mailto}>{CONTACT_EMAIL}</a> desde el email de
-    tu cuenta indicando que querés arrepentirte: cancelamos la suscripción y te devolvemos el
-    importe cobrado por el mismo medio de pago.
+    dentro de los <strong>10 días corridos</strong> desde que pagaste, sin dar motivos y sin
+    costo. Para hacerlo, escribinos a <a href={mailto}>{CONTACT_EMAIL}</a> desde el email de tu
+    cuenta indicando que querés arrepentirte: damos de baja el plan y te devolvemos el importe
+    cobrado por el mismo medio de pago.
   </p>
 
   <h2>7. Contenido</h2>

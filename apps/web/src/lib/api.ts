@@ -30,15 +30,15 @@ export type Plan = 'basic' | 'pro';
 // lemonsqueezy solo aparece en cuentas viejas de test mode: ya no se cobra por ahí.
 export type Provider = 'mercadopago' | 'mercadopago_pass' | 'lemonsqueezy';
 export type Currency = 'ARS' | 'USD';
+export type Period = 'month' | 'year';
 
-export const PROVIDER_CURRENCY: Record<Provider, Currency> = { mercadopago: 'ARS', mercadopago_pass: 'USD', lemonsqueezy: 'USD' };
 
 // Montos en centavos. Se editan en el panel admin → Precios.
+// Se vende solo como pago único: 1 mes en pesos, o 1 año en pesos o dólares.
 export type Prices = {
-  prices: Record<Plan, Record<Currency, number>>;
-  // USD = pase con pago único que dura esta cantidad de días (no se renueva solo).
-  passDays: number;
-  // El pase se puede volver a comprar recién en estos últimos días antes de que venza.
+  prices: Record<Plan, { month: { ARS: number }; year: { ARS: number; USD: number } }>;
+  periodDays: Record<Period, number>;
+  // Un plan se puede volver a comprar recién en estos últimos días antes de que venza.
   renewWindowDays: number;
 };
 
@@ -532,12 +532,13 @@ export type SubscribeResult =
 export async function createSubscription(
   user: Session['user'],
   plan: Plan,
-  provider: Provider,
+  period: Period,
+  currency: Currency,
 ): Promise<SubscribeResult> {
   try {
     const { initPoint } = await call<{ initPoint: string }>('/api/subscription/create', user, {
       method: 'POST',
-      json: { plan, provider },
+      json: { plan, period, currency },
     });
     return { ok: true, initPoint };
   } catch (err) {

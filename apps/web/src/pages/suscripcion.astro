@@ -3,8 +3,18 @@ import { getSession } from 'auth-astro/server';
 import Base from '~/layouts/Base.astro';
 import Nav from '~/components/Nav.astro';
 import Footer from '~/components/Footer.astro';
-import { type Me, type Plan, type Provider, createSubscription, formatDate, getMe, getPrices } from '~/lib/api';
-import { PROVIDER_LABEL, REGION_LABEL, REGION_PROVIDER, type Region, formatPrice, passDays, pricePer, regionCurrency, renewFrom, renewWindowDays, resolveRegion } from '~/lib/pricing';
+import BillingToggle from '~/components/plans/BillingToggle.astro';
+import { type Currency, type Me, type Period, type Plan, createSubscription, formatDate, getMe, getPrices } from '~/lib/api';
+import {
+  type Billing,
+  PERIOD_LABEL,
+  billingPer,
+  billingPrice,
+  normalizeBilling,
+  renewFrom,
+  renewWindowDays,
+  resolveBilling,
+} from '~/lib/pricing';
 import { loginUrl } from '~/lib/redirect';
 import { PLAN_FEATURES, PLAN_TAGLINE } from '~/lib/plans';
 
@@ -13,29 +23,29 @@ const user = session?.user;
 if (!user) return Astro.redirect(loginUrl(`/suscripcion${Astro.url.search}`));
 
 const pricing = await getPrices();
-let region: Region = resolveRegion(Astro.request, Astro.url);
-let providerError: Provider | null = null;
+let billing: Billing = resolveBilling(Astro.request, Astro.url);
+let providerError = false;
 let tooEarly = false;
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const raw = form.get('plan');
   const plan: Plan | null = raw === 'basic' || raw === 'pro' ? raw : null;
-  const rawProvider = form.get('provider');
-  const provider: Provider = rawProvider === 'mercadopago_pass' ? 'mercadopago_pass' : 'mercadopago';
-  region = provider === 'mercadopago_pass' ? 'intl' : 'ar';
+  const period: Period = form.get('period') === 'year' ? 'year' : 'month';
+  const currency: Currency = form.get('currency') === 'USD' ? 'USD' : 'ARS';
+  billing = normalizeBilling(period, currency);
   if (plan) {
-    const result = await createSubscription(user, plan, provider);
+    const result = await createSubscription(user, plan, billing.period, billing.currency);
     if (result.ok) return Astro.redirect(result.initPoint, 303);
     if (result.reason === 'already_subscribed') return Astro.redirect('/dashboard', 303);
     if (result.reason === 'renewal_too_early') {
       tooEarly = true;
       Astro.response.status = 409;
     } else {
-      providerError = provider;
+      providerError = true;
+      // No 502: Cloudflare reemplaza los 502/504 del origen por su propia página y el aviso no se ve.
+      Astro.response.status = 503;
     }
-    // No 502: Cloudflare reemplaza los 502/504 del origen por su propia página y el aviso no se ve.
-    if (providerError) Astro.response.status = 503;
   } else {
     Astro.response.status = 400;
   }
@@ -58,33 +68,31 @@ const periodEnd = formatDate(me?.subscription.currentPeriodEnd ?? null);
 const payerEmail = me?.user.email ?? user.email;
 
 const planLabel: Record<Plan, string> = { basic: 'Oficial', pro: 'Maestro' };
-const provider = REGION_PROVIDER[region];
-const currency = regionCurrency(region);
-const price = (plan: Plan) => (pricing ? formatPrice(pricing.prices[plan][currency], currency) : null);
-const per = pricePer(region, pricing);
-const days = passDays(pricing);
-const isPass = me?.subscription.provider === 'mercadopago_pass';
+const price = (plan: Plan) => billingPrice(pricing, plan, billing);
+const per = billingPer(billing);
+const periodLabel = PERIOD_LABEL[billing.period];
+// Las suscripciones mensuales de antes siguen activas hasta que se cancelen; no se venden más.
+const isRecurring = me?.subscription.provider === 'mercadopago';
 const canUpgrade = subscribed && currentPlan === 'basic';
-// Mismas reglas que /api/subscription/create (lib/pass.ts en la API): un pase vigente se renueva
-// recién en sus últimos días (suma días al vencimiento); de Oficial a Maestro se puede siempre.
+// Mismas reglas que /api/subscription/create (lib/pass.ts en la API): un plan pago se vuelve a
+// comprar recién en sus últimos días (el período nuevo arranca al vencer); a Maestro se pasa siempre.
 const windowDays = renewWindowDays(pricing);
-const renewDate = isPass ? renewFrom(me?.subscription.currentPeriodEnd ?? null, pricing) : null;
+const renewDate = subscribed && !isRecurring ? renewFrom(me?.subscription.currentPeriodEnd ?? null, pricing) : null;
 const renewOpen = renewDate !== null && renewDate.getTime() <= Date.now();
 const renewDateText = renewDate ? formatDate(renewDate.toISOString()) : null;
-const canRenew = (plan: Plan) => subscribed && isPass && currentPlan === plan && region === 'intl' && renewOpen;
+const canRenew = (plan: Plan) => subscribed && !isRecurring && currentPlan === plan && renewOpen;
 const enabled = (plan: Plan) => !subscribed || canRenew(plan) || (plan === 'pro' && canUpgrade);
 const ctaLabel = (plan: Plan) => {
-  const name = plan === 'pro' ? 'Maestro' : 'Oficial';
-  if (canRenew(plan)) return `Renovar ${days} días`;
-  if (subscribed && isPass && currentPlan === plan && renewDateText) return `Renovás desde el ${renewDateText}`;
-  if (plan === 'pro' && canUpgrade) return 'Pasar a Maestro';
+  const name = planLabel[plan];
+  if (canRenew(plan)) return `Renovar · ${periodLabel}`;
+  if (subscribed && !isRecurring && currentPlan === plan && renewDateText) return `Renovás desde el ${renewDateText}`;
+  if (plan === 'pro' && canUpgrade) return `Pasar a Maestro · ${periodLabel}`;
   if (subscribed && currentPlan === plan) return 'Tu plan actual';
   if (subscribed) return 'Incluido en tu plan';
-  return region === 'intl' ? `Comprar ${name} · ${days} días` : `Suscribirme al ${name}`;
+  return `Pagar ${name} · ${periodLabel}`;
 };
 const wanted = Astro.url.searchParams.get('plan');
 const focus: Plan = wanted === 'basic' && !canUpgrade ? 'basic' : 'pro';
-const regionHref = (r: Region) => `/suscripcion?region=${r}${wanted ? `&plan=${wanted}` : ''}#planes`;
 
 const compareRows: { label: string; aprendiz: string; basic: string; pro: string }[] = [
   { label: 'Herramientas gratis', aprendiz: '✓', basic: '✓', pro: '✓' },
@@ -96,39 +104,35 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
 ];
 ---
 
-<Base title="Suscripción — La Forja">
+<Base title="Planes — La Forja">
   <Nav />
   <main class="sub container">
     <header class="sub__head">
-      <div class="eyebrow">Suscripción</div>
+      <div class="eyebrow">Planes</div>
       <h1 class="sub__title display">Elegí tu plan.</h1>
       <p class="sub__text">
-        Entrando con Google desbloqueás 1 herramienta por mes. Para abrir más, suscribite.
+        Pagás con MercadoPago: tarjeta, débito o dinero en cuenta. Sin débitos automáticos.
       </p>
     </header>
 
     {subscribed && currentPlan && (
       <section class="panel panel--on">
         <div class="eyebrow">Plan {planLabel[currentPlan]}</div>
-        {isPass ? (
+        {isRecurring ? (
           <p class="panel__text">
-            Tenés el plan {planLabel[currentPlan]} pago{periodEnd && ` hasta el ${periodEnd}`}. No se renueva solo:
-            {renewOpen
-              ? ` ya podés renovarlo y los ${days} días nuevos arrancan cuando vence este.`
-              : ` lo podés renovar en los últimos ${windowDays} días${renewDateText ? `, desde el ${renewDateText}` : ''}.`}
-            {' '}Si no renovás, volvés al plan gratis.
-            {canUpgrade && ` Si pasás a Maestro, los ${days} días arrancan de nuevo desde el pago.`}
-          </p>
-        ) : canUpgrade ? (
-          <p class="panel__text">
-            Estás en Oficial. Si pasás a Maestro abrís toda la biblioteca y los cursos. Se cobra el
-            Maestro completo y, apenas se confirma el pago, <strong>cancelamos el Oficial solo</strong>:
-            no pagás los dos.
+            Tenés una suscripción mensual al plan {planLabel[currentPlan]} de antes{periodEnd && `, con acceso hasta el ${periodEnd}`}.
+            {canUpgrade
+              ? ' Si pasás a Maestro (1 mes o 1 año), apenas se confirma el pago cancelamos la suscripción al Oficial: no pagás los dos.'
+              : ' Sigue hasta que la canceles desde tu cuenta.'}
           </p>
         ) : (
           <p class="panel__text">
-            Ya estás suscripto al plan {planLabel[currentPlan]}{periodEnd && `, con acceso hasta el ${periodEnd}`}.
-            Se renueva solo cada mes.
+            Tenés el plan {planLabel[currentPlan]} pago{periodEnd && ` hasta el ${periodEnd}`}. No se cobra solo:
+            {renewOpen
+              ? ' ya podés renovarlo y el período nuevo arranca cuando vence este.'
+              : ` lo podés renovar en los últimos ${windowDays} días${renewDateText ? `, desde el ${renewDateText}` : ''}.`}
+            {' '}Si no renovás, volvés al plan gratis.
+            {canUpgrade && ' Si pasás a Maestro, el período arranca de nuevo desde el pago.'}
           </p>
         )}
         <a href="/dashboard" class="btn btn--ghost">Ir a mi cuenta</a>
@@ -137,24 +141,17 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
 
     {providerError && (
       <p class="sub__error" role="alert">
-        {PROVIDER_LABEL[providerError]} no respondió. Probá de nuevo en unos minutos.
+        MercadoPago no respondió. Probá de nuevo en unos minutos.
       </p>
     )}
 
     {tooEarly && (
       <p class="sub__error" role="alert">
-        Todavía no podés renovar: el pase se renueva en sus últimos {windowDays} días{renewDateText && `, desde el ${renewDateText}`}.
+        Todavía no podés renovar: el plan se renueva en sus últimos {windowDays} días{renewDateText && `, desde el ${renewDateText}`}.
       </p>
     )}
 
-    <nav class="regions" aria-label="Moneda">
-      <a href={regionHref('ar')} class:list={['regions__opt', { 'regions__opt--on': region === 'ar' }]} aria-current={region === 'ar' ? 'page' : undefined}>
-        {REGION_LABEL.ar.name} <span class="mono">{REGION_LABEL.ar.detail}</span>
-      </a>
-      <a href={regionHref('intl')} class:list={['regions__opt', { 'regions__opt--on': region === 'intl' }]} aria-current={region === 'intl' ? 'page' : undefined}>
-        {REGION_LABEL.intl.name} <span class="mono">{REGION_LABEL.intl.detail}</span>
-      </a>
-    </nav>
+    <BillingToggle billing={billing} pricing={pricing} path="/suscripcion" hash="planes" extra={wanted ? `plan=${wanted}` : undefined} />
 
     <div class="plans" id="planes">
       <article class:list={['plan', { 'plan--focus': focus === 'basic' }]}>
@@ -173,7 +170,8 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
         </ul>
         <form method="post" class="plan__cta">
           <input type="hidden" name="plan" value="basic" />
-          <input type="hidden" name="provider" value={provider} />
+          <input type="hidden" name="period" value={billing.period} />
+          <input type="hidden" name="currency" value={billing.currency} />
           <button type="submit" class="btn btn--ghost" disabled={!enabled('basic')}>
             {ctaLabel('basic')}
           </button>
@@ -198,7 +196,8 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
         </ul>
         <form method="post" class="plan__cta">
           <input type="hidden" name="plan" value="pro" />
-          <input type="hidden" name="provider" value={provider} />
+          <input type="hidden" name="period" value={billing.period} />
+          <input type="hidden" name="currency" value={billing.currency} />
           <button type="submit" class="btn btn--primary" disabled={!enabled('pro')}>
             {!enabled('pro') ? ctaLabel('pro') : (
               <>
@@ -212,9 +211,8 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
     </div>
 
     <p class="sub__fine mono">
-      {region === 'ar'
-        ? `Pago recurrente con ${PROVIDER_LABEL[provider]} a nombre de ${payerEmail}.`
-        : `Pago único con ${PROVIDER_LABEL[provider]} a nombre de ${payerEmail}: ${days} días de acceso, sin renovación automática. Aceptamos tarjetas de cualquier país; si MercadoPago cobra en pesos, tu banco lo convierte al dólar oficial del día.`}
+      Pago único por {periodLabel} con MercadoPago a nombre de {payerEmail}. No se cobra solo.
+      {billing.currency === 'USD' && ' Aceptamos tarjetas de cualquier país; si MercadoPago cobra en pesos, tu banco lo convierte al dólar oficial del día.'}
     </p>
 
     <section class="cmp" aria-labelledby="cmp-title">
@@ -246,24 +244,24 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
     <section class="faq-sub" aria-labelledby="faq-sub-title">
       <h2 id="faq-sub-title" class="cmp__title display">Preguntas sobre el pago</h2>
       <details>
-        <summary>¿Puedo pasar de Oficial a Maestro?</summary>
-        <p>Sí, desde esta página o desde tu cuenta. Pagás el Maestro y, cuando se confirma, cancelamos el Oficial automáticamente. No hay prorrateo, pero tampoco pagás los dos.</p>
+        <summary>¿Se cobra solo todos los meses?</summary>
+        <p>No. Pagás 1 mes o 1 año, una sola vez. Cuando vence, si querés seguir lo pagás de nuevo; si no, volvés al plan gratis (Aprendiz: 1 herramienta premium por mes). No hay débitos automáticos ni nada que cancelar.</p>
       </details>
       <details>
-        <summary>¿Qué pasa si cancelo?</summary>
-        <p>No se te vuelve a cobrar y seguís con acceso hasta el último día del período que pagaste. Después volvés a Aprendiz: 1 herramienta premium por mes.</p>
+        <summary>¿Cuándo puedo renovar?</summary>
+        <p>En los últimos {windowDays} días antes de que venza tu plan. El período nuevo arranca cuando termina el actual, así no perdés días. Antes no se puede: no cobramos por adelantado.</p>
       </details>
       <details>
         <summary>¿Pago en pesos o en dólares?</summary>
-        <p>Elegís vos arriba. En pesos es una suscripción mensual que se cobra sola. En dólares es un pago único con tarjeta por MercadoPago que te da {days} días del plan: no se cobra nada más. Lo podés renovar en los últimos {windowDays} días antes de que venza (los días nuevos arrancan cuando termina el actual); si no renovás, volvés al plan gratis.</p>
+        <p>El mes se paga en pesos. El año lo podés pagar en pesos o en dólares, como prefieras. En dólares aceptamos tarjetas de cualquier país.</p>
+      </details>
+      <details>
+        <summary>¿Puedo pasar de Oficial a Maestro?</summary>
+        <p>Sí, cuando quieras. Pagás el Maestro y queda activo desde ese momento por el período que elijas. No hay prorrateo del Oficial.</p>
       </details>
       <details>
         <summary>¿Los cursos están en Oficial?</summary>
         <p>No: los cursos completos y los certificados son del plan Maestro. Con Oficial ves el temario y las lecciones de preview, igual que en Aprendiz.</p>
-      </details>
-      <details>
-        <summary>¿Se renueva solo?</summary>
-        <p>En Argentina sí: todos los meses con el mismo medio de pago, y si sube el precio tu suscripción sigue con el monto con el que te suscribiste. En dólares no: son {days} días y no se vuelve a cobrar nada.</p>
       </details>
     </section>
   </main>
@@ -281,35 +279,6 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
   .sub__error { color: var(--ember-300); font-size: 14px; text-align: center; margin-bottom: 16px; }
   .sub__fine { color: var(--ink-mute); font-size: 11.5px; text-align: center; margin-top: 20px; }
 
-  .regions {
-    display: flex;
-    justify-content: center;
-    gap: 6px;
-    width: fit-content;
-    margin: 0 auto 28px;
-    padding: 4px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--bg-elev);
-  }
-  .regions__opt {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 8px 18px;
-    border-radius: 999px;
-    color: var(--ink-dim);
-    font-size: 14px;
-    text-decoration: none;
-    line-height: 1.25;
-  }
-  .regions__opt span { font-size: 10.5px; color: var(--ink-mute); }
-  .regions__opt:hover { color: var(--ink); }
-  .regions__opt--on {
-    background: linear-gradient(180deg, rgba(255,122,0,0.16), rgba(255,122,0,0.06));
-    color: var(--ink);
-    box-shadow: inset 0 0 0 1px rgba(255,176,103,0.3);
-  }
 
   .panel {
     display: flex;

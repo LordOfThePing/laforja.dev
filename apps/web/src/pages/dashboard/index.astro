@@ -52,7 +52,7 @@ const canCancel = !isPass && (subscription.status === 'active' || subscription.s
 const planLabel = subscription.plan === 'basic' ? 'Oficial' : subscription.plan === 'pro' ? 'Maestro' : null;
 
 const statusLabel: Record<string, string> = {
-  none: 'Sin suscripción',
+  none: 'Plan gratis',
   active: isPass && !subscription.hasAccess
     ? `Plan ${planLabel ?? ''} — vencido`
     : planLabel ? `Plan ${planLabel}` : 'Activa',
@@ -64,7 +64,7 @@ let statusDetail: string;
 if (subscription.status === 'active' && isPass) {
   const what = subscription.plan === 'basic' ? '3 desbloqueos por mes' : 'Acceso ilimitado';
   statusDetail = subscription.hasAccess
-    ? `${what}. Pago único: acceso hasta el ${periodEnd}, no se renueva solo. Lo podés renovar en los últimos ${renewWindowDays(passPrices)} días; si no, volvés al plan gratis.`
+    ? `${what}. Pago único: acceso hasta el ${periodEnd}, no se cobra solo. Lo podés renovar en los últimos ${renewWindowDays(passPrices)} días; si no, volvés al plan gratis.`
     : `Tu acceso terminó${periodEnd ? ` el ${periodEnd}` : ''}. Estás en el plan gratis hasta que compres otro período.`;
 } else if (subscription.status === 'active') {
   if (subscription.plan === 'basic') {
@@ -117,13 +117,13 @@ const plans = tier === 'aprendiz' || tier === 'basic' ? await loadPlanPricing(As
 
     <div class="dash__grid">
       <section class="box" aria-labelledby="sub-title">
-        <h2 id="sub-title" class="box__label mono">Suscripción</h2>
+        <h2 id="sub-title" class="box__label mono">Plan</h2>
         <p class:list={['box__status', { 'box__status--on': subscription.hasAccess }]}>
           {statusLabel[subscription.status] ?? subscription.status}
         </p>
         <p class="box__text">{statusDetail}</p>
         {isPass && passRenewOpen && (
-          <a href={`/suscripcion?region=intl${subscription.plan ? `&plan=${subscription.plan}` : ''}#planes`} class="btn btn--ghost">
+          <a href={`/suscripcion${subscription.plan ? `?plan=${subscription.plan}` : ''}#planes`} class="btn btn--ghost">
             {subscription.hasAccess ? 'Renovar' : 'Comprar otro período'}
           </a>
         )}
