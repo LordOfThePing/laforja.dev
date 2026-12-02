@@ -17,9 +17,9 @@ v1 (herramientas + prompts) y v2 (cursos → módulos → lecciones, con progres
 | `subscription_status` | enum | `none` / `active` / `cancelled` / `paused` |
 | `subscription_plan` | enum nullable | `basic` (Oficial, 3/mes) / `pro` (Maestro, ilimitado). `null` sin suscripción |
 | `subscription_id` | text nullable | id de Preapproval de MP |
-| `payment_provider` | enum nullable | `mercadopago` (ARS) / `lemonsqueezy` (USD). Define dónde se cancela. `null` = nunca se suscribió |
-| `ls_customer_id` | text nullable | customer de Lemon Squeezy |
-| `ls_subscription_id` | text nullable | suscripción vigente de Lemon Squeezy |
+| `payment_provider` | enum nullable | `mercadopago` (suscripción ARS) / `mercadopago_pass` (pase USD de 30 días, `subscription_id` = id del pago) / `lemonsqueezy` (histórico, test mode). `null` = nunca se suscribió |
+| `ls_customer_id` | text nullable | histórico: Lemon Squeezy se dio de baja |
+| `ls_subscription_id` | text nullable | histórico: Lemon Squeezy se dio de baja |
 | `current_period_end` | timestamptz nullable | hasta cuándo tiene acceso |
 
 ### `tools`
@@ -63,13 +63,13 @@ Cada vez que un usuario abre una herramienta cuenta como unlock.
 **Unique constraint** `(user_id, tool_id, month_key)` — desbloquear la misma herramienta 2 veces en el mismo mes no cuenta doble.
 
 ### `subscription_events`
-Historial de webhooks de MP y Lemon Squeezy (y correcciones del reconcile) para auditoría e idempotencia.
+Historial de webhooks de MP, pagos de pases (y correcciones del reconcile) para auditoría e idempotencia.
 
 | Campo | Tipo | Notas |
 |---|---|---|
 | `id` | uuid pk | |
 | `user_id` | uuid fk → users nullable | |
-| `provider_event_id` | text unique | idempotencia. Prefijado: `mp:<id>`, `ls:<sha256 del body>`, `reconcile:...` |
+| `provider_event_id` | text unique | idempotencia. Prefijado: `mp:<id>`, `mp:pass:<payment id>:<estado>`, `ls:<sha256 del body>` (histórico), `reconcile:...` |
 | `event_type` | text | |
 | `payload` | jsonb | body crudo del webhook |
 | `received_at` | timestamptz | |
@@ -80,7 +80,7 @@ Precio mensual vigente de cada plan por moneda. Se edita en `/admin/precios`; af
 | Campo | Tipo | Notas |
 |---|---|---|
 | `plan` | enum `subscription_plan` | `basic` / `pro` |
-| `currency` | text | `ARS` (MercadoPago) / `USD` (Lemon Squeezy) |
+| `currency` | text | `ARS` (suscripción mensual) / `USD` (pase de 30 días) |
 | `amount` | integer | en centavos, > 0 |
 | `updated_at` | timestamptz | |
 

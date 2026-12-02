@@ -65,7 +65,7 @@ habla por la red interna de Docker.
 - `cf-connecting-ip`: IP real del cliente. La api la usa para el rate limit de
   los webhooks.
 - `cf-ipcountry`: país del cliente. La web lo usa para elegir por defecto entre
-  precios en ARS (MercadoPago) y USD (Lemon Squeezy).
+  precios en ARS (suscripción mensual) y USD (pase de 30 días).
 - `x-forwarded-proto: https`: Auth.js arma las URLs de callback con https
   (`trustHost: true` en `apps/web/auth.config.ts`).
 
@@ -79,54 +79,22 @@ En Google Cloud Console → Credentials → el OAuth client de La Forja:
 
 En el panel de MP → Webhooks: URL
 `https://academia.flynnpedroa.engineer/webhooks/mercadopago`, eventos
-*Planes y suscripciones*. La clave secreta que muestra MP va en
+*Planes y suscripciones* y *Pagos*. La clave secreta que muestra MP va en
 `MP_WEBHOOK_SECRET`.
 
-### Lemon Squeezy (cobro internacional en USD, opcional)
+### Pase internacional (USD)
 
-Sin las cinco variables `LEMONSQUEEZY_*` queda apagado y `/suscripcion` solo
-ofrece MercadoPago. El monto que se cobra sale de `/admin/precios` (se manda
-como `custom_price`), no del precio cargado en LS.
-
-1. **Store en USD**: Settings → Stores → la moneda del store tiene que ser USD.
-   El *Store ID* (número) está en la misma pantalla → `LEMONSQUEEZY_STORE_ID`.
-2. **Producto**: Products → New product, tipo **Subscription**, nombre
-   "La Forja". Dos variants, ambas con cobro **mensual**:
-   - *Oficial* (precio de referencia US$7)
-   - *Maestro* (precio de referencia US$20)
-
-   Publicarlo. El ID de cada variant aparece en Products → el producto →
-   *Variants* (o en el link de compra de cada variant) →
-   `LEMONSQUEEZY_VARIANT_BASIC` (Oficial) y `LEMONSQUEEZY_VARIANT_PRO` (Maestro).
-3. **API key**: Settings → API → *Create API key* → `LEMONSQUEEZY_API_KEY`
-   (se muestra una sola vez).
-4. **Webhook**: Settings → Webhooks → *Add endpoint*:
-   - URL: `https://laforja.dev/webhooks/lemonsqueezy` (o el dominio vigente de
-     `FRONTEND_URL`)
-   - Signing secret: un string aleatorio (`openssl rand -hex 32`) →
-     `LEMONSQUEEZY_WEBHOOK_SECRET`
-   - Eventos: `subscription_created`, `subscription_updated`,
-     `subscription_cancelled`, `subscription_resumed`, `subscription_expired`,
-     `subscription_paused`, `subscription_unpaused`
-5. En `.env.production`:
-   ```env
-   LEMONSQUEEZY_API_KEY=...
-   LEMONSQUEEZY_STORE_ID=...
-   LEMONSQUEEZY_WEBHOOK_SECRET=...
-   LEMONSQUEEZY_VARIANT_BASIC=...
-   LEMONSQUEEZY_VARIANT_PRO=...
-   ```
-   `make env-push` y `make up` (recrea la api con el `.env` nuevo; `make restart` no relee las variables).
-
-**Test mode**: LS tiene un modo test (toggle abajo a la izquierda) con sus
-propias API keys, webhooks y productos. Conviene hacer todo primero en test,
-pagar con la tarjeta de prueba `4242 4242 4242 4242`, y después repetir los
-pasos 2–5 en modo live (los IDs cambian).
+No necesita variables: usa el mismo `MP_ACCESS_TOKEN`. En el panel de MP →
+Webhooks hay que tildar también el evento **Pagos** (además de *Planes y
+suscripciones*) para que los pagos únicos lleguen por webhook. Si no está,
+el pase igual se activa cuando el comprador vuelve a `/dashboard/gracias`.
+La cotización para cobrar en ARS sale de `dolarapi.com` (ver
+`docs/auth-y-pagos.md` → Pase internacional).
 
 ### Migrar a `laforja.dev` (más adelante)
 
 Agregar los mismos public hostnames con `laforja.dev` en el mismo tunnel,
-actualizar `FRONTEND_URL`, el callback de Google y las URLs de los webhooks de MP y Lemon Squeezy.
+actualizar `FRONTEND_URL`, el callback de Google y la URL del webhook de MP.
 Redirect 301 desde el dominio viejo con una Redirect Rule de Cloudflare.
 
 ## Monitoreo de uptime

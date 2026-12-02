@@ -52,21 +52,22 @@ así el cupo se resetea a la medianoche local del día 1, no a la de UTC.
 
 ### Precios y providers
 
-Cada plan tiene un precio en **ARS** (lo cobra MercadoPago, Argentina) y otro en
-**USD** (lo cobra Lemon Squeezy, internacional). Los cuatro montos viven en la tabla
+Cada plan tiene un precio en **ARS** (suscripción mensual de MercadoPago,
+Argentina) y otro en **USD** (pase de 30 días con pago único de MercadoPago,
+internacional). Los cuatro montos viven en la tabla
 `plan_prices` (en centavos) y se editan en **/admin/precios**. Valores
 iniciales (migración `0011`): Oficial $6.999 ARS / US$7, Maestro $19.999 ARS /
 US$20.
 
 - Cambiar un precio afecta **solo las altas nuevas**: las suscripciones
   existentes siguen cobrando el monto con el que se crearon (MP fija el monto en
-  la preapproval y LS guarda el `custom_price` en la suscripción).
-- El plan nunca se deduce del monto: MP lo reconoce por `reason` y LS por la
-  variant (ver abajo). Así cambiar precios no rompe webhook ni reconcile.
+  la preapproval).
+- El plan nunca se deduce del monto: las preapprovals se reconocen por `reason`
+  y los pases por el `external_reference`. Así cambiar precios no rompe webhook
+  ni reconcile.
 - La web pide `GET /api/prices` (público) para la home, `/suscripcion` y los
   términos.
-- `/suscripcion` tiene un toggle **Argentina / Internacional** (solo si Lemon
-  Squeezy está configurado). La región sale de `?region=ar|intl`; si no viene, del
+- `/suscripcion` y la home tienen un toggle **Argentina / Internacional**. La región sale de `?region=ar|intl`; si no viene, del
   header `CF-IPCountry` que agrega Cloudflare (fuera de AR → internacional).
 - `users.payment_provider` dice por dónde paga cada suscriptor, y define a quién
   se le pide la cancelación.
@@ -167,8 +168,7 @@ Cuando el webhook (o la reconciliación) activa una suscripción con otro id que
 vigente del usuario, `lib/supersede.ts` decide:
 
 - **Maestro que llega sobre un Oficial** → se aplica y se cancela el Oficial en su
-  provider (MP `PUT /preapproval/:id` o LS `DELETE /v1/subscriptions/:id`, aunque
-  sea de otro provider que el nuevo).
+  MP (`PUT /preapproval/:id`). Un pase no se cancela: no se renueva.
 - **Oficial que llega sobre un Maestro** (webhook atrasado, checkout viejo pagado
   tarde) → no se aplica y se cancela el que llega.
 
@@ -191,65 +191,58 @@ suscripción vigente. En `make reconcile DRY=1` solo se decide, no se cancela na
 Cualquier error de la API de MP en un endpoint se devuelve como
 `502 {"error":"payment_provider_error"}`.
 
-## Lemon Squeezy — suscripción internacional (USD)
+## Pase internacional (USD) — pago único con Checkout Pro
 
-Stripe no acepta cuentas de Argentina; Lemon Squeezy (LS) sí, y además es
-**merchant of record**: vende en nombre de La Forja, calcula y cobra los
-impuestos de cada país (IVA/VAT, sales tax) y paga a un banco argentino.
-
-Opcional: se prende con las cinco variables `LEMONSQUEEZY_*`. Sin alguna,
-`provider: "lemonsqueezy"` responde `503 provider_disabled`,
-`/webhooks/lemonsqueezy` no se monta y la web no muestra el toggle. Sin SDK
-(`apps/api/src/lib/lemonsqueezy.ts`, API JSON:API).
+Desde Argentina no hay procesador viable para **suscripciones** en USD: Stripe
+no acepta cuentas AR y Lemon Squeezy se descartó (quedó solo en test mode y se
+sacó del código). Para quien paga desde afuera, cada plan se vende como un
+**pase de 30 días** (`PASS_DAYS` en `apps/api/src/lib/pass.ts`) con un pago
+único de MercadoPago Checkout Pro. No se renueva solo.
 
 ### Creación
 
 1. `/suscripcion` en modo Internacional → `POST /api/subscription/create` con
-   `{ "plan", "provider": "lemonsqueezy" }`
-2. Backend → `POST /v1/checkouts` con:
-   - la **variant** del plan (`LEMONSQUEEZY_VARIANT_BASIC` / `_PRO`): un
-     producto de suscripción mensual con dos variants, creado a mano en LS
-   - `custom_price` = monto USD de `plan_prices` (centavos). LS lo usa para la
-     primera cuota **y todas las renovaciones**, así que el precio que figura en
-     la variant no importa. El store tiene que estar en USD
-   - `checkout_data.custom = { user_id, plan }`: vuelve en `meta.custom_data`
-     de cada webhook
-   - `redirect_url` = `/dashboard/gracias?provider=lemonsqueezy`
-3. Responde `{ initPoint: <url del checkout>, checkoutId, plan, provider }`
+   `{ "plan", "provider": "mercadopago_pass" }`
+2. Backend → `POST /checkout/preferences` con el monto USD de `plan_prices`,
+   `external_reference = pass:<plan>:<userId>` y `back_urls` a
+   `/dashboard/gracias?pase=1`. Sin efectivo (`ticket`/`atm`) ni cuotas.
+3. **Moneda**: se intenta en USD. Las cuentas de MP de Argentina en general solo
+   aceptan ARS en Checkout Pro: si MP responde 400, se cobra el equivalente en
+   ARS al **dólar oficial (venta)** de `dolarapi.com` (cache de 1 h) y no se
+   vuelve a intentar USD mientras el proceso viva. La tarjeta del exterior hace
+   la conversión. La respuesta trae `charge: { currency, amount }`.
 
-### Webhook `POST /webhooks/lemonsqueezy`
+### Activación (idempotente, en dos caminos)
 
-1. **Firma**: header `X-Signature` = HMAC-SHA256 (hex) del raw body con
-   `LEMONSQUEEZY_WEBHOOK_SECRET`. Inválida → `401`
-2. **Idempotencia**: LS no manda id de evento; `provider_event_id` =
-   `ls:<sha256 del body>` (los reintentos repiten el body)
-3. Para los `subscription_*` se vuelve a pedir la suscripción a LS
-   (`GET /v1/subscriptions/:id`), porque los webhooks pueden llegar
-   desordenados. Si LS falla → `502` sin registrar el evento
-4. Usuario: `meta.custom_data.user_id`. Plan: la variant de la suscripción
-   (`custom_data.plan` solo si la variant no matchea)
+- **Vuelta del checkout**: `/dashboard/gracias?pase=1&payment_id=…` llama
+  `POST /api/subscription/pass/confirm { paymentId }`. La API pide el pago a MP
+  (`GET /v1/payments/:id`) y solo lo aplica si el `external_reference` es del
+  usuario logueado.
+- **Webhook** `POST /webhooks/mercadopago` con `type=payment` (hay que tener
+  el evento **Pagos** tildado en el panel de MP): misma función.
 
-| Estado en LS | Efecto |
+`applyPassPayment` registra `subscription_events.provider_event_id =
+mp:pass:<payment id>:<estado>` en la misma transacción que el update, así el
+pago se aplica una sola vez aunque lleguen las dos cosas o MP mande varias
+notificaciones.
+
+| Situación | Efecto |
 |---|---|
-| `active` / `on_trial` | `active`, `payment_provider = 'lemonsqueezy'`, `ls_subscription_id`, `ls_customer_id`, plan, `current_period_end = renews_at` |
-| `cancelled` (canceló, período vigente) / `expired` | `cancelled`, `current_period_end = ends_at` |
-| `past_due` / `unpaid` / `paused` | `paused` |
+| `approved`, sin plan vigente | `active`, plan, `payment_provider = 'mercadopago_pass'`, `subscription_id = <payment id>`, `current_period_end = ahora + 30 días` |
+| `approved`, mismo plan con pase vigente | suma 30 días a `current_period_end` |
+| `approved`, pase Oficial vigente → Maestro | Maestro desde ahora + 30 días |
+| `approved`, pase Maestro vigente → Oficial | se registra y no pisa nada (`/create` ya lo rechaza) |
+| `approved`, suscripción recurrente Oficial → pase Maestro | cancela la preapproval y aplica el pase |
+| `approved`, otra suscripción recurrente vigente | se registra y no pisa nada |
+| `refunded` / `charged_back` del pase vigente | `cancelled`, `current_period_end = ahora` |
+| otro estado, o `external_reference` sin `pass:` (cuotas de preapprovals) | se ignora |
 
-Eventos: `subscription_created`, `_updated`, `_cancelled`, `_resumed`,
-`_expired`, `_paused`, `_unpaused`. Los `subscription_payment_*` y `order_*` se
-guardan y se ignoran: cada cobro dispara además un `subscription_updated`.
-Bajar/pausar solo toca al usuario si es su `ls_subscription_id` vigente.
-
-### Reconciliación y cancelación
-
-- `reconcileLemonSubscriptions` corre junto con la de MP: lista las
-  suscripciones `active` del store y las vincula por `ls_subscription_id` o,
-  si se perdió el primer webhook, por el **email** con el que se pagó (fuera
-  del webhook no hay `custom_data`). Después consulta una por una las de
-  usuarios `active` / `paused` con `payment_provider = 'lemonsqueezy'` que no
-  aparecieron.
-- Cancelar con `payment_provider = 'lemonsqueezy'` → `DELETE /v1/subscriptions/:id`:
-  LS la pasa a `cancelled` y el acceso sigue hasta `ends_at`, igual que MP.
+- El acceso usa la misma regla que el resto: `active` con
+  `current_period_end` futuro. Un pase vencido queda `active` con la fecha
+  pasada y `hasAccess: false`.
+- `POST /api/subscription/cancel` con un pase → `409 one_time_payment`.
+- La reconciliación de preapprovals ignora a los usuarios con
+  `payment_provider = 'mercadopago_pass'` (su `subscription_id` es un pago).
 
 ## Endpoints de la API
 
@@ -266,11 +259,11 @@ Bajar/pausar solo toca al usuario si es su `ls_subscription_id` vigente.
 | `POST` | `/api/courses/:slug/certificate` | Requiere auth. Emite el certificado si completó **todas** las lecciones (`201`); si ya lo tenía devuelve el mismo (`200`). `409 not_completed` con `completed` / `total`, o `409 name_required` si la cuenta no tiene nombre. Nombre y título se guardan como snapshot: el certificado no cambia aunque el curso sí |
 | `GET` | `/api/certificates/:id` | Público (es el link que se comparte): `recipientName`, `courseTitle`, `courseSlug`, `issuedAt`, `verifyUrl` |
 | `GET` | `/api/certificates/:id/pdf` | Público. A4 apaisado con Instrument Serif embebida (`apps/api/src/assets/fonts`, OFL). La web lo sirve en `/certificados/:id.pdf` |
-| `GET` | `/api/prices` | Público. `{ prices: { basic: { ARS, USD }, pro: { ARS, USD } }, providers: { mercadopago, lemonsqueezy } }`, montos en centavos |
-| `POST` | `/api/subscription/create` | Requiere auth. `{ plan, provider? }`. MP: crea Preapproval, devuelve `{ initPoint, preapprovalId }`. Lemon Squeezy: crea un checkout, devuelve `{ initPoint, checkoutId }` |
-| `POST` | `/api/subscription/cancel` | Requiere auth. Cancela en el provider del usuario, conserva el período pago |
-| `POST` | `/webhooks/mercadopago` | Webhook de MP (firma `x-signature`, idempotente) |
-| `POST` | `/webhooks/lemonsqueezy` | Webhook de Lemon Squeezy (firma `X-Signature`, idempotente). Solo si LS está configurado |
+| `GET` | `/api/prices` | Público. `{ prices: { basic: { ARS, USD }, pro: { ARS, USD } }, passDays }`, montos en centavos |
+| `POST` | `/api/subscription/create` | Requiere auth. `{ plan, provider? }`. `provider: 'mercadopago'` (default): crea Preapproval, devuelve `{ initPoint, preapprovalId }`. `provider: 'mercadopago_pass'`: crea una preferencia de Checkout Pro, devuelve `{ initPoint, preferenceId, charge }` |
+| `POST` | `/api/subscription/pass/confirm` | Requiere auth. `{ paymentId }`: consulta el pago a MP y aplica el pase si es del usuario. `404 invalid_payment` si no |
+| `POST` | `/api/subscription/cancel` | Requiere auth. Cancela la preapproval, conserva el período pago. Con un pase: `409 one_time_payment` |
+| `POST` | `/webhooks/mercadopago` | Webhook de MP (firma `x-signature`, idempotente): suscripciones y pagos de pases |
 
 ### Admin (`/api/admin/*`)
 
@@ -293,11 +286,10 @@ Input inválido → `400 {"error":"invalid_input","field":...}`; slug repetido �
 
 - JWT expirable en 7 días, refresh en cada request
 - Webhook MP: validar firma HMAC (header `x-signature`) contra `MP_WEBHOOK_SECRET`
-- Webhook Lemon Squeezy: validar firma HMAC (header `X-Signature`) contra `LEMONSQUEEZY_WEBHOOK_SECRET`
 - Idempotencia: el unique de `provider_event_id` impide procesar el mismo evento dos veces
 - Auth opcional en endpoints públicos: sin header es anónimo, pero un token presente e inválido da `401` (para que el cliente renueve la sesión)
 - `/api/tools/:slug/unlock` toma un lock sobre la fila del usuario (`SELECT … FOR UPDATE`) para que requests concurrentes no superen el cupo
 - Rate limit en memoria (ventana fija; alcanza con una sola instancia de api), responde `429 {"error":"rate_limited"}` + `Retry-After`:
   - `POST /api/tools/:slug/unlock`: 10/min **por usuario** (después de validar el token)
   - `PUT /api/courses/:slug/lessons/:lesson/progress`: 60/min **por usuario** (el reproductor lo manda periódicamente)
-  - `POST /webhooks/*` (MP y Lemon Squeezy): 300/min **por IP**, antes de validar la firma. La IP sale de `cf-connecting-ip` → `x-real-ip` → `x-forwarded-for`; es confiable porque la api solo escucha en `127.0.0.1` detrás del proxy
+  - `POST /webhooks/*`: 300/min **por IP**, antes de validar la firma. La IP sale de `cf-connecting-ip` → `x-real-ip` → `x-forwarded-for`; es confiable porque la api solo escucha en `127.0.0.1` detrás del proxy
