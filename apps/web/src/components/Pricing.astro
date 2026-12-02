@@ -186,7 +186,7 @@ const subscribeHref = (plan: Plan) => `/suscripcion?region=${region}&plan=${plan
     z-index: 0;
     pointer-events: none;
   }
-  .plan > * { position: relative; z-index: 1; }
+  .plan > :not(.plan__ribbon) { position: relative; z-index: 1; }
 
   .plan__ribbon {
     position: absolute;
