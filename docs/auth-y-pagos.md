@@ -50,31 +50,31 @@ Hay tres niveles de acceso (`accessLevel` en `apps/api/src/lib/access.ts`):
 `month_key` se calcula en hora de Argentina (`America/Argentina/Buenos_Aires`),
 así el cupo se resetea a la medianoche local del día 1, no a la de UTC.
 
-### Precios y providers
+### Planes y precios
 
-Cada plan tiene un precio en **ARS** (suscripción mensual de MercadoPago,
-Argentina) y otro en **USD** (pase de 30 días con pago único de MercadoPago,
-internacional). Los cuatro montos viven en la tabla
-`plan_prices` (en centavos) y se editan en **/admin/precios**. Valores
-iniciales (migración `0011`): Oficial $6.999 ARS / US$7, Maestro $19.999 ARS /
-US$20.
+**Solo se vende pago único.** Cada plan se compra por **1 mes** (en pesos) o por
+**1 año** (en pesos o en dólares), con MercadoPago Checkout Pro. No se ofrecen
+suscripciones ni cobros automáticos: al vencer, el usuario vuelve a pagar o
+pasa al plan gratis. Las suscripciones mensuales (preapprovals) que ya existían
+siguen funcionando hasta que se cancelen (ver abajo), pero no se crean nuevas.
 
-- Cambiar un precio afecta **solo las altas nuevas**: las suscripciones
-  existentes siguen cobrando el monto con el que se crearon (MP fija el monto en
-  la preapproval).
-- El plan nunca se deduce del monto: las preapprovals se reconocen por `reason`
-  y los pases por el `external_reference`. Así cambiar precios no rompe webhook
-  ni reconcile.
+- Los montos viven en `plan_prices` (`plan`, `period`, `currency`, en centavos)
+  y se editan en **/admin/precios**. Se venden tres combinaciones por plan
+  (`OFFERS` en `apps/api/src/lib/prices.ts`): `month/ARS`, `year/ARS`,
+  `year/USD`. La migración `0014` creó el año en 10 meses (2 gratis); la web
+  calcula el "N meses gratis" comparando el año con 12 meses en pesos.
+- Cambiar un precio afecta solo las compras nuevas.
 - La web pide `GET /api/prices` (público) para la home, `/suscripcion` y los
   términos.
-- `/suscripcion` y la home tienen un toggle **Pesos (ARS) / Dólares (USD)**: la
-  moneda la elige el usuario. El middleware guarda la elección (`?region=`) en la
-  cookie `lf_moneda` por un año y todo el sitio la respeta. La región sale de `?region=ar|intl`; si no viene, del
-  header `CF-IPCountry` que agrega Cloudflare (fuera de AR → internacional).
-- `users.payment_provider` dice por dónde paga cada suscriptor, y define a quién
-  se le pide la cancelación.
+- La elección (1 mes / 1 año y, en el año, pesos / dólares) la hace el usuario
+  con los toggles de la home y `/suscripcion` (`?periodo=mes|anio&moneda=ars|usd`).
+  El middleware la guarda en las cookies `lf_periodo` y `lf_moneda` por un año.
+  Sin elección, `CF-IPCountry` decide la primera vista: fuera de AR, 1 año en
+  USD; en AR, 1 mes en ARS.
+- `users.payment_provider` es `mercadopago_pass` para los pagos únicos y
+  `mercadopago` para las suscripciones viejas.
 
-## MercadoPago Preapproval — suscripción
+## MercadoPago Preapproval — suscripciones existentes (ya no se venden)
 
 ### Creación
 
@@ -193,22 +193,22 @@ suscripción vigente. En `make reconcile DRY=1` solo se decide, no se cancela na
 Cualquier error de la API de MP en un endpoint se devuelve como
 `502 {"error":"payment_provider_error"}`.
 
-## Pase internacional (USD) — pago único con Checkout Pro
+## Pago único (1 mes o 1 año) — Checkout Pro
 
-Desde Argentina no hay procesador viable para **suscripciones** en USD: Stripe
-no acepta cuentas AR y Lemon Squeezy se descartó (quedó solo en test mode y se
-sacó del código). Para quien paga desde afuera, cada plan se vende como un
-**pase de 30 días** (`PASS_DAYS` en `apps/api/src/lib/pass.ts`) con un pago
-único de MercadoPago Checkout Pro. No se renueva solo.
+Es la única forma de comprar un plan (`apps/api/src/lib/pass.ts`). Dura
+`PERIOD_DAYS`: 30 días el mes, 365 el año. No se renueva solo. (Stripe no
+acepta cuentas AR y Lemon Squeezy se descartó: no hay suscripciones en USD.)
 
 ### Creación
 
-1. `/suscripcion` en modo Internacional → `POST /api/subscription/create` con
-   `{ "plan", "provider": "mercadopago_pass" }`
-2. Backend → `POST /checkout/preferences` con el monto USD de `plan_prices`,
-   `external_reference = pass:<plan>:<userId>` y `back_urls` a
+1. `/suscripcion` → `POST /api/subscription/create` con
+   `{ "plan", "period": "month"|"year", "currency": "ARS"|"USD" }` (default
+   1 mes en ARS). Una combinación que no se vende → `400 invalid_offer`.
+2. Backend → `POST /checkout/preferences` con el monto de `plan_prices`,
+   `external_reference = pass:<plan>:<period>:<userId>` (los viejos
+   `pass:<plan>:<userId>` se leen como 1 mes) y `back_urls` a
    `/dashboard/gracias?pase=1`. Sin efectivo (`ticket`/`atm`) ni cuotas.
-3. **Moneda**: se intenta en USD. Las cuentas de MP de Argentina en general solo
+3. **Moneda**: ARS va directo. USD (solo el año) se intenta en USD. Las cuentas de MP de Argentina en general solo
    aceptan ARS en Checkout Pro: si MP responde 400, se cobra el equivalente en
    ARS al **dólar oficial (venta)** de `dolarapi.com` (cache de 1 h) y no se
    vuelve a intentar USD mientras el proceso viva. La tarjeta del exterior hace
@@ -230,12 +230,12 @@ notificaciones.
 
 | Situación | Efecto |
 |---|---|
-| `approved`, sin plan vigente | `active`, plan, `payment_provider = 'mercadopago_pass'`, `subscription_id = <payment id>`, `current_period_end = ahora + 30 días` |
-| `approved`, mismo plan, en los últimos 5 días del pase | suma 30 días a `current_period_end` |
+| `approved`, sin plan vigente | `active`, plan, `payment_provider = 'mercadopago_pass'`, `subscription_id = <payment id>`, `current_period_end = ahora + período` |
+| `approved`, mismo plan, en los últimos 5 días | suma el período a `current_period_end` |
 | `approved`, mismo plan, antes de la ventana (checkout abierto dos veces, pago tardío) | **reembolso total** (`POST /v1/payments/:id/refunds`), no suma días |
-| `approved`, pase Oficial vigente → Maestro | Maestro desde ahora + 30 días |
+| `approved`, Oficial vigente → Maestro | Maestro desde ahora + período |
 | `approved`, pase Maestro vigente → Oficial | reembolso total (`/create` ya lo rechaza) |
-| `approved`, suscripción recurrente Oficial → pase Maestro | cancela la preapproval y aplica el pase |
+| `approved`, suscripción mensual vieja Oficial → Maestro | cancela la preapproval y aplica el pago |
 | `approved`, otra suscripción recurrente vigente | reembolso total |
 | `refunded` / `charged_back` del pase vigente | `cancelled`, `current_period_end = ahora` |
 | otro estado, o `external_reference` sin `pass:` (cuotas de preapprovals) | se ignora |
@@ -268,8 +268,8 @@ notificaciones.
 | `POST` | `/api/courses/:slug/certificate` | Requiere auth. Emite el certificado si completó **todas** las lecciones (`201`); si ya lo tenía devuelve el mismo (`200`). `409 not_completed` con `completed` / `total`, o `409 name_required` si la cuenta no tiene nombre. Nombre y título se guardan como snapshot: el certificado no cambia aunque el curso sí |
 | `GET` | `/api/certificates/:id` | Público (es el link que se comparte): `recipientName`, `courseTitle`, `courseSlug`, `issuedAt`, `verifyUrl` |
 | `GET` | `/api/certificates/:id/pdf` | Público. A4 apaisado con Instrument Serif embebida (`apps/api/src/assets/fonts`, OFL). La web lo sirve en `/certificados/:id.pdf` |
-| `GET` | `/api/prices` | Público. `{ prices: { basic: { ARS, USD }, pro: { ARS, USD } }, passDays, renewWindowDays }`, montos en centavos |
-| `POST` | `/api/subscription/create` | Requiere auth. `{ plan, provider? }`. `provider: 'mercadopago'` (default): crea Preapproval, devuelve `{ initPoint, preapprovalId }`. `provider: 'mercadopago_pass'`: crea una preferencia de Checkout Pro, devuelve `{ initPoint, preferenceId, charge }` |
+| `GET` | `/api/prices` | Público. `{ prices: { basic: { month: { ARS }, year: { ARS, USD } }, pro: … }, periodDays: { month, year }, renewWindowDays }`, montos en centavos |
+| `POST` | `/api/subscription/create` | Requiere auth. `{ plan, provider? }`. `{ plan, period, currency }`: crea una preferencia de Checkout Pro (pago único), devuelve `{ initPoint, preferenceId, plan, period, charge }`. No crea preapprovals |
 | `POST` | `/api/subscription/pass/confirm` | Requiere auth. `{ paymentId }`: consulta el pago a MP y aplica el pase si es del usuario. `404 invalid_payment` si no |
 | `POST` | `/api/subscription/cancel` | Requiere auth. Cancela la preapproval, conserva el período pago. Con un pase: `409 one_time_payment` |
 | `POST` | `/webhooks/mercadopago` | Webhook de MP (firma `x-signature`, idempotente): suscripciones y pagos de pases |
@@ -289,7 +289,7 @@ Input inválido → `400 {"error":"invalid_input","field":...}`; slug repetido �
 | `PATCH` / `DELETE` | `/api/admin/categories/:id` | Edición / baja (`409 category_in_use` si tiene herramientas) |
 | `GET` | `/api/admin/users` | Últimos 200 usuarios |
 | `PATCH` | `/api/admin/users/:id` | `{ role }`. `409 cannot_demote_self` sobre uno mismo |
-| `GET` / `PUT` | `/api/admin/prices` | Precios vigentes / `{ prices: [{ plan, currency: 'ARS' \| 'USD', amount }] }` en centavos (entero > 0) |
+| `GET` / `PUT` | `/api/admin/prices` | Precios vigentes / `{ prices: [{ plan, period: 'month' \| 'year', currency: 'ARS' \| 'USD', amount }] }` en centavos (entero > 0, solo las combinaciones de `OFFERS`) |
 
 ## Seguridad
 

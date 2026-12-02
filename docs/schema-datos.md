@@ -17,7 +17,7 @@ v1 (herramientas + prompts) y v2 (cursos → módulos → lecciones, con progres
 | `subscription_status` | enum | `none` / `active` / `cancelled` / `paused` |
 | `subscription_plan` | enum nullable | `basic` (Oficial, 3/mes) / `pro` (Maestro, ilimitado). `null` sin suscripción |
 | `subscription_id` | text nullable | id de Preapproval de MP |
-| `payment_provider` | enum nullable | `mercadopago` (suscripción ARS) / `mercadopago_pass` (pase USD de 30 días, `subscription_id` = id del pago) / `lemonsqueezy` (histórico, test mode). `null` = nunca se suscribió |
+| `payment_provider` | enum nullable | `mercadopago` (suscripción mensual vieja, ya no se vende) / `mercadopago_pass` (pago único de 1 mes o 1 año, `subscription_id` = id del pago) / `lemonsqueezy` (histórico, test mode). `null` = nunca se suscribió |
 | `ls_customer_id` | text nullable | histórico: Lemon Squeezy se dio de baja |
 | `ls_subscription_id` | text nullable | histórico: Lemon Squeezy se dio de baja |
 | `current_period_end` | timestamptz nullable | hasta cuándo tiene acceso |
@@ -80,7 +80,8 @@ Precio mensual vigente de cada plan por moneda. Se edita en `/admin/precios`; af
 | Campo | Tipo | Notas |
 |---|---|---|
 | `plan` | enum `subscription_plan` | `basic` / `pro` |
-| `currency` | text | `ARS` (suscripción mensual) / `USD` (pase de 30 días) |
+| `period` | text | `month` / `year` (pago único de 1 mes o 1 año) |
+| `currency` | text | `ARS` / `USD`. Se venden `month/ARS`, `year/ARS` y `year/USD` |
 | `amount` | integer | en centavos, > 0 |
 | `updated_at` | timestamptz | |
 
