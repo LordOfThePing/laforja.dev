@@ -67,7 +67,9 @@ US$20.
   ni reconcile.
 - La web pide `GET /api/prices` (público) para la home, `/suscripcion` y los
   términos.
-- `/suscripcion` y la home tienen un toggle **Argentina / Internacional**. La región sale de `?region=ar|intl`; si no viene, del
+- `/suscripcion` y la home tienen un toggle **Pesos (ARS) / Dólares (USD)**: la
+  moneda la elige el usuario. El middleware guarda la elección (`?region=`) en la
+  cookie `lf_moneda` por un año y todo el sitio la respeta. La región sale de `?region=ar|intl`; si no viene, del
   header `CF-IPCountry` que agrega Cloudflare (fuera de AR → internacional).
 - `users.payment_provider` dice por dónde paga cada suscriptor, y define a quién
   se le pide la cancelación.
@@ -229,17 +231,24 @@ notificaciones.
 | Situación | Efecto |
 |---|---|
 | `approved`, sin plan vigente | `active`, plan, `payment_provider = 'mercadopago_pass'`, `subscription_id = <payment id>`, `current_period_end = ahora + 30 días` |
-| `approved`, mismo plan con pase vigente | suma 30 días a `current_period_end` |
+| `approved`, mismo plan, en los últimos 5 días del pase | suma 30 días a `current_period_end` |
+| `approved`, mismo plan, antes de la ventana (checkout abierto dos veces, pago tardío) | **reembolso total** (`POST /v1/payments/:id/refunds`), no suma días |
 | `approved`, pase Oficial vigente → Maestro | Maestro desde ahora + 30 días |
-| `approved`, pase Maestro vigente → Oficial | se registra y no pisa nada (`/create` ya lo rechaza) |
+| `approved`, pase Maestro vigente → Oficial | reembolso total (`/create` ya lo rechaza) |
 | `approved`, suscripción recurrente Oficial → pase Maestro | cancela la preapproval y aplica el pase |
-| `approved`, otra suscripción recurrente vigente | se registra y no pisa nada |
+| `approved`, otra suscripción recurrente vigente | reembolso total |
 | `refunded` / `charged_back` del pase vigente | `cancelled`, `current_period_end = ahora` |
 | otro estado, o `external_reference` sin `pass:` (cuotas de preapprovals) | se ignora |
 
+- **Sin pagos por adelantado**: un pase solo se compra sin plan vigente, para
+  pasar de Oficial a Maestro, o en los últimos `RENEW_WINDOW_DAYS` (5) días
+  antes de que venza. `/create` responde `409 renewal_too_early` con
+  `renewFrom` si es antes; `applyPassPayment` aplica la misma regla
+  (`passEligibility`, con `FOR UPDATE`) y reembolsa lo que no corresponde. Como
+  mucho, un usuario queda cubierto 35 días hacia adelante.
 - El acceso usa la misma regla que el resto: `active` con
-  `current_period_end` futuro. Un pase vencido queda `active` con la fecha
-  pasada y `hasAccess: false`.
+  `current_period_end` futuro. Un pase vencido sin renovar queda `active` con
+  la fecha pasada y `hasAccess: false`: el usuario vuelve a Aprendiz solo.
 - `POST /api/subscription/cancel` con un pase → `409 one_time_payment`.
 - La reconciliación de preapprovals ignora a los usuarios con
   `payment_provider = 'mercadopago_pass'` (su `subscription_id` es un pago).
@@ -259,7 +268,7 @@ notificaciones.
 | `POST` | `/api/courses/:slug/certificate` | Requiere auth. Emite el certificado si completó **todas** las lecciones (`201`); si ya lo tenía devuelve el mismo (`200`). `409 not_completed` con `completed` / `total`, o `409 name_required` si la cuenta no tiene nombre. Nombre y título se guardan como snapshot: el certificado no cambia aunque el curso sí |
 | `GET` | `/api/certificates/:id` | Público (es el link que se comparte): `recipientName`, `courseTitle`, `courseSlug`, `issuedAt`, `verifyUrl` |
 | `GET` | `/api/certificates/:id/pdf` | Público. A4 apaisado con Instrument Serif embebida (`apps/api/src/assets/fonts`, OFL). La web lo sirve en `/certificados/:id.pdf` |
-| `GET` | `/api/prices` | Público. `{ prices: { basic: { ARS, USD }, pro: { ARS, USD } }, passDays }`, montos en centavos |
+| `GET` | `/api/prices` | Público. `{ prices: { basic: { ARS, USD }, pro: { ARS, USD } }, passDays, renewWindowDays }`, montos en centavos |
 | `POST` | `/api/subscription/create` | Requiere auth. `{ plan, provider? }`. `provider: 'mercadopago'` (default): crea Preapproval, devuelve `{ initPoint, preapprovalId }`. `provider: 'mercadopago_pass'`: crea una preferencia de Checkout Pro, devuelve `{ initPoint, preferenceId, charge }` |
 | `POST` | `/api/subscription/pass/confirm` | Requiere auth. `{ paymentId }`: consulta el pago a MP y aplica el pase si es del usuario. `404 invalid_payment` si no |
 | `POST` | `/api/subscription/cancel` | Requiere auth. Cancela la preapproval, conserva el período pago. Con un pase: `409 one_time_payment` |
