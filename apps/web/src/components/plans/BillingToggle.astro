@@ -1,5 +1,5 @@
 ---
-// Elección de pago: 1 mes (en pesos) o 1 año (en pesos o dólares). No hay suscripción mensual.
+// Elección de pago: 1 mes (suscripción mensual en pesos) o 1 año (pago único en pesos o dólares).
 import type { Prices } from '~/lib/api';
 import { type Billing, PERIOD_LABEL, freeMonths } from '~/lib/pricing';
 
@@ -40,8 +40,9 @@ const href = (query: string) => `${path}?${query}${extra ? `&${extra}` : ''}#${h
   )}
 
   <p class="billing__note">
-    Un solo pago por {PERIOD_LABEL[billing.period]} con MercadoPago: tarjeta, débito o dinero en cuenta.
-    Al vencer lo pagás de nuevo si querés seguir; si no, volvés al plan gratis.
+    {billing.period === 'month'
+      ? 'Suscripción mensual en pesos con MercadoPago: se debita sola cada mes y la cancelás cuando quieras desde tu cuenta.'
+      : 'Un solo pago por 1 año con MercadoPago, en pesos o en dólares. No se debita solo: al vencer lo pagás de nuevo si querés seguir; si no, volvés al plan gratis.'}
   </p>
 </div>
 

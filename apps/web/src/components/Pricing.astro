@@ -1,8 +1,7 @@
 ---
-// Pricing: tres niveles — Aprendiz (gratis), Oficial, Maestro. Se paga 1 mes o 1 año, sin suscripción.
+// Pricing: tres niveles — Aprendiz (gratis), Oficial, Maestro. Suscripción mensual en pesos o 1 año de pago único.
 import BillingToggle from '~/components/plans/BillingToggle.astro';
 import { PLAN_FEATURES, PLAN_TAGLINE, loadPlanPricing } from '~/lib/plans';
-import { PERIOD_LABEL } from '~/lib/pricing';
 
 const { pricing, billing, per, price, subscribeHref } = await loadPlanPricing(Astro.request, Astro.url);
 ---
@@ -22,8 +21,8 @@ const { pricing, billing, per, price, subscribeHref } = await loadPlanPricing(As
     <BillingToggle billing={billing} pricing={pricing} path="/" hash="suscripcion" />
 
     <ul class="pricing__trust" aria-label="Condiciones">
-      <li>Pagás una vez: sin débitos automáticos</li>
-      <li>Si no volvés a pagar, pasás al plan gratis</li>
+      <li>Mensual: cancelás cuando quieras, sin permanencia</li>
+      <li>Anual: un solo pago, en pesos o dólares</li>
       <li>Pasás de Oficial a Maestro cuando quieras</li>
       <li>MercadoPago: tarjeta, débito o dinero en cuenta</li>
     </ul>
@@ -80,7 +79,7 @@ const { pricing, billing, per, price, subscribeHref } = await loadPlanPricing(As
           Empezar Maestro
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5 12h14M13 5l7 7-7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </a>
-        <p class="plan__note mono">Pago único por {PERIOD_LABEL[billing.period]} vía MercadoPago</p>
+        <p class="plan__note mono">{billing.period === 'month' ? 'Suscripción mensual vía MercadoPago' : 'Pago único por 1 año vía MercadoPago'}</p>
       </article>
     </div>
 

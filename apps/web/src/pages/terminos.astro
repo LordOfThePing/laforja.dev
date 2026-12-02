@@ -16,7 +16,7 @@ const priceText = (plan: Plan) =>
 
 <Legal
   title="Términos y condiciones"
-  description="Condiciones de uso de La Forja: cuenta, cupo gratuito, planes de 1 mes o 1 año con pago único por MercadoPago, vencimiento y arrepentimiento."
+  description="Condiciones de uso de La Forja: cuenta, cupo gratuito, suscripción mensual o plan de 1 año por MercadoPago, cancelación, vencimiento y arrepentimiento."
   updated={LEGAL_UPDATED}
 >
   <h2>1. Quiénes somos</h2>
@@ -62,15 +62,16 @@ const priceText = (plan: Plan) =>
       incluidos, y da <strong>acceso ilimitado</strong> a toda la biblioteca mientras esté vigente.
     </li>
     <li>
-      Los planes se pagan con un <strong>pago único</strong> por <strong>MercadoPago</strong>, por
-      1 mes ({pricing?.periodDays.month ?? 30} días, en pesos) o por 1 año ({pricing?.periodDays.year ?? 365} días, en pesos o en
-      dólares). <strong>No hay cobros automáticos</strong>: al vencer, el plan se vuelve a pagar si
-      querés seguir; si no, la cuenta vuelve al plan gratuito.
+      Los planes se pagan por <strong>MercadoPago</strong> de dos formas: con una
+      <strong>suscripción mensual en pesos</strong>, que se debita automáticamente cada mes hasta
+      que la canceles, o con un <strong>pago único por 1 año</strong> ({pricing?.periodDays.year ?? 365} días, en pesos o en
+      dólares), que no se cobra solo: al vencer se vuelve a pagar si querés seguir; si no, la cuenta
+      vuelve al plan gratuito.
     </li>
     <li>
-      Se puede renovar recién en los últimos {pricing?.renewWindowDays ?? 5} días antes del
-      vencimiento; el período nuevo arranca cuando termina el actual. No se cobra por adelantado:
-      si por error se acredita un pago que no corresponde, se reintegra completo.
+      El plan anual se puede renovar recién en los últimos {pricing?.renewWindowDays ?? 5} días
+      antes del vencimiento; el período nuevo arranca cuando termina el actual. No se cobra por
+      adelantado: si por error se acredita un pago que no corresponde, se reintegra completo.
     </li>
     <li>
       Si pagás en dólares y MercadoPago cobra ese pago en pesos, el monto es el equivalente al dólar
@@ -79,20 +80,16 @@ const priceText = (plan: Plan) =>
     </li>
     <li>
       Podemos cambiar el precio. Un cambio nunca afecta un período que ya pagaste: aplica a las
-      compras siguientes.
-    </li>
-    <li>
-      Las suscripciones mensuales contratadas antes de este cambio siguen cobrándose hasta que las
-      canceles desde <a href="/dashboard">tu cuenta</a>; al cancelar mantenés el acceso hasta el
-      final del período pago.
+      compras y suscripciones nuevas.
     </li>
   </ul>
 
-  <h2>5. Vencimiento</h2>
+  <h2>5. Cancelación y vencimiento</h2>
   <p>
-    Como no hay débitos automáticos, no hace falta cancelar nada: el plan dura el período que
-    pagaste y después la cuenta vuelve al plan gratuito. No hay permanencia mínima ni cargos por
-    baja.
+    La suscripción mensual la cancelás cuando quieras desde <a href="/dashboard">tu cuenta</a>: no
+    se te vuelve a cobrar y mantenés el acceso hasta el final del mes pago. El plan anual no hace
+    falta cancelarlo: dura el período que pagaste y después la cuenta vuelve al plan gratuito. No
+    hay permanencia mínima ni cargos por baja.
   </p>
 
   <h2>6. Derecho de arrepentimiento</h2>

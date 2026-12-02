@@ -123,7 +123,7 @@ const plans = tier === 'aprendiz' || tier === 'basic' ? await loadPlanPricing(As
         </p>
         <p class="box__text">{statusDetail}</p>
         {isPass && passRenewOpen && (
-          <a href={`/suscripcion${subscription.plan ? `?plan=${subscription.plan}` : ''}#planes`} class="btn btn--ghost">
+          <a href={`/suscripcion?periodo=anio${subscription.plan ? `&plan=${subscription.plan}` : ''}#planes`} class="btn btn--ghost">
             {subscription.hasAccess ? 'Renovar' : 'Comprar otro período'}
           </a>
         )}

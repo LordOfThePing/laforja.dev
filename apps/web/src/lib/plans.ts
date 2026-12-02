@@ -15,7 +15,7 @@ export const PLAN_FEATURES: Record<Tier, string[]> = {
   basic: [
     '3 herramientas premium por mes',
     'Todas las herramientas gratis',
-    'Pagás 1 mes o 1 año, sin renovación automática',
+    'Suscripción mensual en pesos, o 1 año en pesos o dólares',
   ],
   pro: [
     'Toda la biblioteca, sin cupo',

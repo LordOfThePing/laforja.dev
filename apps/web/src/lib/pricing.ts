@@ -2,7 +2,8 @@ import type { Currency, Period, Plan, Prices, Provider } from './api';
 
 export type { Period };
 
-// Lo que el usuario eligió pagar: 1 mes (siempre en pesos) o 1 año (en pesos o en dólares).
+// Lo que el usuario eligió pagar: 1 mes (suscripción mensual, siempre en pesos) o 1 año (pago único,
+// en pesos o en dólares).
 export type Billing = { period: Period; currency: Currency };
 
 const PREFIX: Record<Currency, string> = { ARS: '$', USD: 'US$' };
@@ -59,9 +60,9 @@ export function billingQuery(billing: Billing): string {
 
 export const PERIOD_LABEL: Record<Period, string> = { month: '1 mes', year: '1 año' };
 
-// Lo que va al lado del monto: "ARS · 1 mes" o "USD · 1 año".
+// Lo que va al lado del monto: "ARS / mes" (suscripción) o "USD · 1 año" (pago único).
 export function billingPer(billing: Billing): string {
-  return `${billing.currency} · ${PERIOD_LABEL[billing.period]}`;
+  return billing.period === 'month' ? `${billing.currency} / mes` : `${billing.currency} · ${PERIOD_LABEL.year}`;
 }
 
 export function billingAmount(prices: Prices | null, plan: Plan, billing: Billing): number | null {

@@ -71,25 +71,26 @@ const planLabel: Record<Plan, string> = { basic: 'Oficial', pro: 'Maestro' };
 const price = (plan: Plan) => billingPrice(pricing, plan, billing);
 const per = billingPer(billing);
 const periodLabel = PERIOD_LABEL[billing.period];
-// Las suscripciones mensuales de antes siguen activas hasta que se cancelen; no se venden más.
+// 1 mes = suscripción mensual en pesos (preapproval); 1 año = pago único en pesos o dólares.
 const isRecurring = me?.subscription.provider === 'mercadopago';
 const canUpgrade = subscribed && currentPlan === 'basic';
-// Mismas reglas que /api/subscription/create (lib/pass.ts en la API): un plan pago se vuelve a
-// comprar recién en sus últimos días (el período nuevo arranca al vencer); a Maestro se pasa siempre.
+// Mismas reglas que /api/subscription/create: el año se vuelve a comprar recién en sus últimos días
+// (el período nuevo arranca al vencer); la suscripción mensual, solo sin plan vigente; a Maestro se
+// pasa siempre.
 const windowDays = renewWindowDays(pricing);
 const renewDate = subscribed && !isRecurring ? renewFrom(me?.subscription.currentPeriodEnd ?? null, pricing) : null;
 const renewOpen = renewDate !== null && renewDate.getTime() <= Date.now();
 const renewDateText = renewDate ? formatDate(renewDate.toISOString()) : null;
-const canRenew = (plan: Plan) => subscribed && !isRecurring && currentPlan === plan && renewOpen;
+const canRenew = (plan: Plan) => billing.period === 'year' && subscribed && !isRecurring && currentPlan === plan && renewOpen;
 const enabled = (plan: Plan) => !subscribed || canRenew(plan) || (plan === 'pro' && canUpgrade);
 const ctaLabel = (plan: Plan) => {
   const name = planLabel[plan];
   if (canRenew(plan)) return `Renovar · ${periodLabel}`;
-  if (subscribed && !isRecurring && currentPlan === plan && renewDateText) return `Renovás desde el ${renewDateText}`;
-  if (plan === 'pro' && canUpgrade) return `Pasar a Maestro · ${periodLabel}`;
+  if (billing.period === 'year' && subscribed && !isRecurring && currentPlan === plan && renewDateText) return `Renovás desde el ${renewDateText}`;
+  if (plan === 'pro' && canUpgrade) return billing.period === 'month' ? 'Pasar a Maestro · mensual' : `Pasar a Maestro · ${periodLabel}`;
   if (subscribed && currentPlan === plan) return 'Tu plan actual';
   if (subscribed) return 'Incluido en tu plan';
-  return `Pagar ${name} · ${periodLabel}`;
+  return billing.period === 'month' ? `Suscribirme a ${name}` : `Pagar ${name} · ${periodLabel}`;
 };
 const wanted = Astro.url.searchParams.get('plan');
 const focus: Plan = wanted === 'basic' && !canUpgrade ? 'basic' : 'pro';
@@ -111,7 +112,7 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
       <div class="eyebrow">Planes</div>
       <h1 class="sub__title display">Elegí tu plan.</h1>
       <p class="sub__text">
-        Pagás con MercadoPago: tarjeta, débito o dinero en cuenta. Sin débitos automáticos.
+        Pagás con MercadoPago: tarjeta, débito o dinero en cuenta. Mensual sin permanencia, o 1 año de un solo pago.
       </p>
     </header>
 
@@ -120,10 +121,10 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
         <div class="eyebrow">Plan {planLabel[currentPlan]}</div>
         {isRecurring ? (
           <p class="panel__text">
-            Tenés una suscripción mensual al plan {planLabel[currentPlan]} de antes{periodEnd && `, con acceso hasta el ${periodEnd}`}.
+            Tenés la suscripción mensual al plan {planLabel[currentPlan]}{periodEnd && `, con acceso pago hasta el ${periodEnd}`}.
             {canUpgrade
-              ? ' Si pasás a Maestro (1 mes o 1 año), apenas se confirma el pago cancelamos la suscripción al Oficial: no pagás los dos.'
-              : ' Sigue hasta que la canceles desde tu cuenta.'}
+              ? ' Si pasás a Maestro (mensual o 1 año), apenas se confirma el pago cancelamos la suscripción al Oficial: no pagás los dos.'
+              : ' Se debita sola cada mes hasta que la canceles desde tu cuenta.'}
           </p>
         ) : (
           <p class="panel__text">
@@ -131,7 +132,7 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
             {renewOpen
               ? ' ya podés renovarlo y el período nuevo arranca cuando vence este.'
               : ` lo podés renovar en los últimos ${windowDays} días${renewDateText ? `, desde el ${renewDateText}` : ''}.`}
-            {' '}Si no renovás, volvés al plan gratis.
+            {' '}Si no renovás, volvés al plan gratis. También podés suscribirte por mes cuando venza.
             {canUpgrade && ' Si pasás a Maestro, el período arranca de nuevo desde el pago.'}
           </p>
         )}
@@ -211,7 +212,9 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
     </div>
 
     <p class="sub__fine mono">
-      Pago único por {periodLabel} con MercadoPago a nombre de {payerEmail}. No se cobra solo.
+      {billing.period === 'month'
+        ? `Suscripción mensual con MercadoPago a nombre de ${payerEmail}: se debita sola cada mes y la cancelás desde tu cuenta.`
+        : `Pago único por ${periodLabel} con MercadoPago a nombre de ${payerEmail}. No se cobra solo.`}
       {billing.currency === 'USD' && ' Aceptamos tarjetas de cualquier país; si MercadoPago cobra en pesos, tu banco lo convierte al dólar oficial del día.'}
     </p>
 
@@ -245,15 +248,15 @@ const compareRows: { label: string; aprendiz: string; basic: string; pro: string
       <h2 id="faq-sub-title" class="cmp__title display">Preguntas sobre el pago</h2>
       <details>
         <summary>¿Se cobra solo todos los meses?</summary>
-        <p>No. Pagás 1 mes o 1 año, una sola vez. Cuando vence, si querés seguir lo pagás de nuevo; si no, volvés al plan gratis (Aprendiz: 1 herramienta premium por mes). No hay débitos automáticos ni nada que cancelar.</p>
+        <p>Si elegís 1 mes, sí: es una suscripción en pesos que MercadoPago debita sola cada mes. La cancelás cuando quieras desde tu cuenta y mantenés el acceso hasta el final del mes pago. Si elegís 1 año, pagás una sola vez y no se cobra solo: al vencer lo renovás si querés seguir; si no, volvés al plan gratis (Aprendiz: 1 herramienta premium por mes).</p>
       </details>
       <details>
         <summary>¿Cuándo puedo renovar?</summary>
-        <p>En los últimos {windowDays} días antes de que venza tu plan. El período nuevo arranca cuando termina el actual, así no perdés días. Antes no se puede: no cobramos por adelantado.</p>
+        <p>La suscripción mensual se renueva sola. El año se renueva en los últimos {windowDays} días antes de que venza: el período nuevo arranca cuando termina el actual, así no perdés días. Antes no se puede: no cobramos por adelantado.</p>
       </details>
       <details>
         <summary>¿Pago en pesos o en dólares?</summary>
-        <p>El mes se paga en pesos. El año lo podés pagar en pesos o en dólares, como prefieras. En dólares aceptamos tarjetas de cualquier país.</p>
+        <p>La suscripción mensual es en pesos. El año lo podés pagar en pesos o en dólares, como prefieras. En dólares aceptamos tarjetas de cualquier país.</p>
       </details>
       <details>
         <summary>¿Puedo pasar de Oficial a Maestro?</summary>
