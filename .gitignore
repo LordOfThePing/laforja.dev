@@ -17,3 +17,4 @@ bun.lockb
 .deploy.lock
 # Dumps bajados con `make backup-pull`: tienen datos de usuarios.
 backups/
+.gstack/
