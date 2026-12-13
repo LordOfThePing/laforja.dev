@@ -4,7 +4,6 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
-- Cargar herramienta v2 `job-agent` (bot que aplica a trabajos automáticamente, basado en `job_agent_posting`) al catálogo — en curso por @claude
 
 ## Pendiente
 

@@ -5,6 +5,7 @@ Ver `CLAUDE.md` (§2) para el workflow.
 
 ---
 
+- 2026-12-12 — Cargar herramienta v2 `job-agent` al catálogo (categoría Conseguir trabajo, tier premium, publicada). Página en `/herramientas/job-agent` con ficha del bot `job_agent_posting`: qué hace (busca en LinkedIn+Indeed, dedup, aplica en Easy Apply y 9+ ATS, un CV por rol desde `base_resume.json`, tracker JSON/XLSX, pausa en CAPTCHA/ID), por qué no te banean (Chrome real por CDP, pausas humanas), setup en 5 pasos (clone, pip, playwright install, templates, login, streamlit), dashboard Streamlit, link al repo GitHub y a `APPLICATION_POLICY.md`. Diferenciada de `agente-busqueda-empleo` (la otra es no-técnica vía Claude in Chrome). Sin `promptBody` (no es herramienta de prompt sino producto para bajar). Creada vía MCP `mcp.laforja.dev` — slug queda para linktree futura
 - 2026-12-02 — Suscripción mensual de vuelta para quien paga en ARS; 1 año sigue de pago único — ba9a0de, 0aba461, 89c628e
 - 2026-12-02 — Planes solo como pago único: 1 mes (ARS) o 1 año (ARS o USD), sin suscripción mensual — 0ee3609, a29d9ec, 4890c2f
 - 2026-12-02 — Pase USD: renovación solo en los últimos 5 días (reembolso de pagos de más) y moneda ARS/USD a elección — b3eab17, df5fe2a, 836e430
