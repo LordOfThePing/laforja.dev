@@ -4,6 +4,7 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
+- Agregar `promptBody` a las herramientas `higgsfield-talent-contest` y `job-agent` + regla en `CLAUDE.md` para que toda herramienta nueva tenga su prompt para el agente — en curso por @claude
 
 ## Pendiente
 
