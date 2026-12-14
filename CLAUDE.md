@@ -114,7 +114,26 @@ El **detalle** de qué se hizo va en el mensaje del commit (y en
   no obvio (invariantes ocultos, workarounds documentados, decisiones que
   sorprenderían al lector).
 
-## 6. Contexto del proyecto
+## 6. Herramientas del catálogo: siempre con `promptBody`
+
+La Forja es una **página de herramientas para agentes**. Toda herramienta
+cargada en el catálogo (sea prompt puro, explainer, caso de estudio o
+producto open-source que se baja y se corre) **tiene que incluir un
+`promptBody`** — el bloque de prompt que el usuario copia y pega en su
+agente (Claude, Codex, Cursor, lo que use) para que el agente lo ayude a
+usar o aprovechar esa herramienta.
+
+- Aun cuando la herramienta no sea "un prompt" en sí (ej. un bot que se
+  baja de GitHub, o un explainer de un contest), el `promptBody` existe
+  igual: es el prompt que le decís a tu agente para que te acompañe a
+  usarla (instalarla, configurarla, aplicarla, etc.).
+- Lo redactás en español rioplatense, en segunda persona dirigida al
+  agente (`sos mi…`, `hacé esto antes de aquello`, `no hagas X sin mi
+  "ok"`), con fases numeradas y reglas duras.
+- Si al cargar o editar una herramienta ves que falta `promptBody`,
+  agregalo — no lo dejes `null`.
+
+## 7. Contexto del proyecto
 
 Antes de tocar código, leer siempre:
 
