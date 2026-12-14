@@ -4,7 +4,6 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
-- Explainer page higgsfield-talent-contest en el catálogo (destino de /links/higgsfield-talent-contest del reel CINE de @drito.ia) — en curso por @claude — crear vía MCP mcp.laforja.dev
 
 ## Pendiente
 
