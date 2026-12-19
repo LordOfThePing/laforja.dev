@@ -4,7 +4,6 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
-- Explainer `curso-agentes-google` en el catálogo (landing del reel AGENTE de @drito.ia: curso gratis de Google para armar agentes con ADK) — en curso por @claude
 
 ## Pendiente
 
