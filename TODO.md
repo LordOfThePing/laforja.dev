@@ -4,6 +4,7 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
+- Crear explainer page `freefall` (reel @drito.ia) — en curso por @claude — herramienta del catálogo via MCP, formato higgsfield/find-skills con `promptBody`, categoría Herramientas para agentes
 
 ## Pendiente
 
