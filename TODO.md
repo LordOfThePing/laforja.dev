@@ -4,8 +4,6 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
-- Explainer page vodka (reel @drito.ia) publicada en el catalogo — en curso por @claude
-
 ## Pendiente
 
 ### v1 — cerrar el MVP
