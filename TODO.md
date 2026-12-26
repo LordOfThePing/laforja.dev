@@ -28,3 +28,4 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ### v3 — Comunidad
 
+- Explainer `amplify` (reel @drito.ia, AWS Amplify desde cero) en el catálogo — en curso por @claude
