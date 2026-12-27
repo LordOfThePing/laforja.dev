@@ -4,8 +4,6 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
-- Páginas de los reels CAMARA, AGENTE, ENTREVISTA y EDITOR de @drito.ia — en curso por @claude — vía MCP, con promptBody
-
 ## Pendiente
 
 ### v1 — cerrar el MVP
