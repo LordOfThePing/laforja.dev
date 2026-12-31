@@ -4,7 +4,6 @@ Tareas pendientes y en curso. Ver `CLAUDE.md` (§2) para el workflow.
 
 ## En curso
 
-- Páginas de la serie de reels en pixel art de @drito.ia (una por reel, vía MCP, empieza con `oficina-de-agentes`) — en curso por @claude — cada una con `promptBody` y su link corto en flynnpedroa.engineer/links/<slug>
 
 ## Pendiente
 
